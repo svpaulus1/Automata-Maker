@@ -1,0 +1,1177 @@
+% Manual for the automata library (CISS362).
+% Build:  make doc    (or: cd doc && pdflatex manual.tex && pdflatex manual.tex)
+\documentclass[11pt]{article}
+
+\newcommand{\studentname}{Sebastian Paulus}
+
+\usepackage[utf8]{inputenc}
+\DeclareUnicodeCharacter{03B5}{\ensuremath{\varepsilon}}
+\DeclareUnicodeCharacter{2205}{\ensuremath{\emptyset}}
+\DeclareUnicodeCharacter{2192}{\ensuremath{\to}}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{upquote}
+\usepackage[margin=1in, headheight=14pt]{geometry}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black,
+            citecolor=blue!50!black]{hyperref}
+
+%---------------------------------------------------------------------------
+% Page style
+%---------------------------------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\textsc{CISS362: Automata}}
+\rhead{\textsc{Automata Library}}
+\lfoot{\textsc{\studentname}}
+\cfoot{\thepage\ \textsc{of} \pageref{LastPage}}
+\rfoot{\textsc{\today}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+%---------------------------------------------------------------------------
+% Code listings
+%---------------------------------------------------------------------------
+\lstdefinestyle{cpp}{
+  language=C++,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{MidnightBlue}\bfseries,
+  commentstyle=\color{OliveGreen},
+  stringstyle=\color{BrickRed},
+  frame=single,
+  rulecolor=\color{black!40},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  xleftmargin=2pt, xrightmargin=2pt,
+  aboveskip=6pt, belowskip=6pt,
+  literate={ε}{{$\varepsilon$}}1 {∅}{{$\emptyset$}}1 {→}{{$\to$}}1
+}
+\lstdefinestyle{out}{
+  basicstyle=\ttfamily\small,
+  frame=single,
+  rulecolor=\color{black!25},
+  backgroundcolor=\color{black!4},
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  xleftmargin=2pt, xrightmargin=2pt,
+  aboveskip=6pt, belowskip=6pt,
+  literate={ε}{{$\varepsilon$}}1 {∅}{{$\emptyset$}}1
+}
+\lstdefinestyle{algo}{
+  basicstyle=\small,
+  frame=single,
+  rulecolor=\color{black!40},
+  columns=fullflexible,
+  keepspaces=true,
+  mathescape=true,
+  xleftmargin=2pt, xrightmargin=2pt,
+  numbers=left, numberstyle=\tiny\color{black!50},
+  morekeywords={for,each,while,if,else,then,return,do,and,or,not,
+                in,pop,push,add,with,of},
+  keywordstyle=\bfseries,
+  aboveskip=6pt, belowskip=6pt
+}
+\lstnewenvironment{cpp}{\lstset{style=cpp}}{}
+\lstnewenvironment{terminal}{\lstset{style=out}}{}
+\lstnewenvironment{algo}{\lstset{style=algo}}{}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\texttt{#1}}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{6pt}
+
+\title{\textbf{An Automata Library in C++}\\[4pt]
+       \large CISS362: Introduction to Automata Theory, Languages, and Computation}
+\author{\studentname}
+\date{\today}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent
+This document describes a header-only C++17 library of class templates for
+DFAs, NFAs, regular expressions, context-free grammars, pushdown automata,
+an SLR(1) shift-reduce parser and Turing machines.  The input symbols and the
+states of every machine are template parameters, so they can be strings,
+characters, integers, pairs, sets, or user-defined classes.  The first part
+explains how to use the library; the second part explains the algorithms.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%===========================================================================
+\section{Overview}
+%===========================================================================
+
+\subsection{Files}
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+File & Contents \\
+\midrule
+\file{include/STL\_util.h} & \code{std::to_string}, \code{std::hash} and
+    \code{operator<<} for (recursive mixtures of) STL containers; set
+    operations \code{|}, \code{&}, \code{-}, \code{^}, \code{crossprod},
+    \code{powset}, \code{is_member}, \code{is_subset}. \\
+\file{include/DFA.h}    & \code{DFA<S, Q>}: acceptance, IDs, complement,
+    intersection, union, difference, minimization, equivalence. \\
+\file{include/NFA.h}    & \code{NFA<S, Q>} with $\varepsilon$-moves: acceptance,
+    union, concatenation, star, subset construction, NFA $\to$ regex. \\
+\file{include/Regex.h}  & \code{Regex<S>}: parsing, printing, acceptance
+    (derivatives), regex $\to$ NFA (Thompson). \\
+\file{include/CFG.h}    & \code{CFG<T>}: CYK recognizer and parser
+    (parse trees), CYK table, CFG $\to$ PDA. \\
+\file{include/PDA.h}    & \code{PDA<S, Q, G>}: exact acceptance (by final
+    state or empty stack) and accepting computations. \\
+\file{include/SLR.h}    & \code{SLRParser<T>}: SLR(1) shift-reduce parser. \\
+\file{include/TM.h}     & \code{TM<S, Q>}: deterministic Turing machines. \\
+\file{include/automata.h} & includes everything. \\
+\file{tests/}           & one test program per header (about 540\,000 checks). \\
+\file{examples/demo.cpp}& a tour of the library. \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Building}
+
+The library is header only: add \file{include} to the include path and
+\verb|#include "automata.h"| (or only the headers you need).  It needs a
+C++17 compiler; it was tested with GCC 13 and Clang, with
+\verb|-Wall -Wextra -pedantic| (no warnings) and with the address and
+undefined-behavior sanitizers.
+\begin{terminal}
+make            # build the tests and the demo
+make test       # run all tests
+make demo       # run the demo
+make doc        # build this manual
+g++ -std=c++17 -Iinclude myprogram.cpp
+\end{terminal}
+
+\subsection{Conventions shared by all classes}
+
+\begin{itemize}
+\item \textbf{Template parameters.}  Symbols and states are template
+  parameters.  A type can be used as a symbol or a state if it has
+  \code{operator==}, a \code{std::hash} specialization and a
+  \code{to_string} (for printing).  All basic types, \code{std::string} and
+  any mixture of \code{std::pair}, \code{std::tuple}, \code{std::vector},
+  \code{std::list}, \code{std::deque}, \code{std::set},
+  \code{std::unordered_set}, \code{std::map} and \code{std::unordered_map}
+  work out of the box (Section~\ref{sec:stl}).  For a user-defined class see
+  Section~\ref{sec:userdefined}.
+\item \textbf{Construction.}  A machine is built from its formal tuple and the
+  constructor validates it (for example $q_0 \in Q$, $F \subseteq Q$, $\delta$
+  is a total function for a DFA).  Invalid input throws
+  \code{std::invalid_argument} with a message that names the offending element.
+\item \textbf{Words.}  A word is any container of symbols:
+  \code{std::vector<S>}, \code{std::list<S>}, a braced list
+  \code{M({a, b, a})}, or a \code{std::string} when \code{S} is \code{char}.
+  A symbol that is not in $\Sigma$ makes the word rejected.
+\item \textbf{Acceptance.} \code{M(w)} and \code{M.accepts(w)} return
+  \code{true} iff $w \in L(M)$.
+\item \textbf{Computations.} \code{M.IDs(w)} returns the sequence of
+  instantaneous descriptions (IDs) as a \code{std::vector} of
+  \code{std::pair}s or \code{std::tuple}s, so it can be printed with
+  \code{std::to_string} or \code{<<}.
+\item \textbf{Printing.} Every class has \code{str()}, \code{to_string(M)}
+  and \code{operator<<}.  Sets are printed in a canonical (sorted) order, so
+  the output does not depend on hash table layout.
+\item \textbf{Efficiency.} Internally every class numbers its states and
+  symbols $0, 1, 2, \ldots$ once, in the constructor, and the algorithms
+  run on integer arrays; the user's types are only hashed at the boundary.
+  For example a DFA reads each input symbol with one hash lookup and one
+  array access.
+\end{itemize}
+
+%===========================================================================
+\section{\texorpdfstring{STL\_util.h}{STL\_util.h}}
+\label{sec:stl}
+%===========================================================================
+
+\subsection{\texorpdfstring{\texttt{std::to\_string}}{std::to\_string}}
+
+\code{std::to_string} is extended to \code{char}, \code{bool},
+\code{const char *}, \code{std::string} and to all of the STL containers
+listed above, recursively, with the formats
+
+\begin{tabular}{@{}ll@{}}
+\code{pair}, \code{tuple} & \texttt{(1, 2)} \\
+\code{vector}, \code{list}, \code{deque} & \texttt{[1, 2, 3]} \\
+\code{set}, \code{unordered_set} & \texttt{\{1, 2, 3\}} \\
+\code{map}, \code{unordered_map} & \texttt{\{1:2, 3:4\}}
+\end{tabular}
+
+\begin{cpp}
+std::to_string(std::make_pair(std::make_pair(42, 43), 44));
+                                            // ((42, 43), 44)
+std::to_string(std::vector< std::pair< int, char > >{{1, 'a'}});
+                                            // [(1, a)]
+std::to_string(std::unordered_map< std::pair< int, int >, int >{{{42, 1}, 2}, {{43, 2}, 3}});
+                                            // {(42, 1):2, (43, 2):3}
+std::cout << std::unordered_set< std::unordered_set< int > >{{2, 1}, {3}};
+                                            // {{3}, {1, 2}}
+\end{cpp}
+
+\textbf{How the recursion works.}  Inside a template such as
+\code{to_string(const std::vector<T> &)} the call \code{to_string(e)} for an
+element is unqualified, so it is resolved when the template is instantiated
+and finds every overload, including those for user types (argument
+dependent lookup).
+
+\textbf{Canonical order.}  An \code{unordered_set} has no fixed iteration
+order: two equal sets can iterate their elements differently (for example
+after a rehash).  The library therefore prints unordered containers in a
+canonical order: sorted by value if the element type has \code{operator<},
+otherwise sorted by the elements' own (canonical) strings in shortlex order
+(shorter strings first).  Hence equal sets always have equal strings.
+
+\textbf{Ordered printing.}  Optional ordering is supported for
+\code{unordered_set}, \code{set} and \code{unordered_map} (by key):
+\begin{cpp}
+std::unordered_set< std::string > Q {"q0", "q1", "q2", "q100"};
+auto less = [](const auto & lhs, const auto & rhs)
+            { return stoi(lhs.substr(1)) < stoi(rhs.substr(1)); };
+std::cout << std::to_string(Q) << '\n';         // {q0, q1, q100, q2}   canonical
+std::cout << std::to_string(Q, less) << '\n';   // {q0, q1, q2, q100}   ordered by less
+\end{cpp}
+The comparison object is taken by value, so a \code{LESS} struct whose
+\code{operator()} is not \code{const} also works.
+
+\subsection{\texorpdfstring{\texttt{std::hash}}{std::hash}}
+
+\code{std::hash} is specialized for \code{pair}, \code{tuple},
+\code{vector}, \code{list}, \code{deque}, \code{set},
+\code{unordered_set}, \code{map} and \code{unordered_map}, recursively, so
+all of them can be keys of \code{unordered_set} and \code{unordered_map}.
+
+\textbf{The meaning of \code{==} on \code{unordered_set}.} The standard
+\code{operator==} of \code{std::unordered_set} is mathematical set equality:
+it checks that both sets have the same size and that every element of one
+is found in the other, independently of order.  So
+\code{std::unordered_set< std::unordered_set<int> >} \verb|{{1, 2}, {2, 3}}|
+and \verb|{{2, 1}, {3, 2}}| \emph{are} equal.  The danger is the hash: a
+hash table only finds an element if equal elements have equal hashes.  A
+hash computed from the iteration order (for example by hashing the result of
+an order-dependent \code{to_string}) can give different hashes for equal
+sets, and then lookups silently fail.  The library avoids this:
+
+\begin{itemize}
+\item ordered containers (\code{pair}, \code{tuple}, \code{vector},
+  \code{list}, \code{deque}, \code{set}, \code{map}) combine the hashes of
+  their elements in order (\code{hash_combine} with the splitmix64 mixer);
+\item unordered containers \emph{add} the mixed hashes of their elements.
+  Addition is commutative, so the hash does not depend on the order and is
+  consistent with \code{==}.
+\end{itemize}
+This is also faster than hashing \code{to_string(x)}: no string is built.
+
+\subsection{Set operations}
+
+For \code{std::set} and \code{std::unordered_set}:
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\code{is_member(e, X)}, \code{has(X, e)} & $e \in X$ (also works for
+    \code{vector}, \code{list}, \ldots{} by linear search) \\
+\code{is_subset(X, Y)} & $X \subseteq Y$ \\
+\code{X | Y}, \code{X |= Y} & union \\
+\code{X & Y}, \code{X &= Y} & intersection \\
+\code{X - Y}, \code{X -= Y} & difference \\
+\code{X ^ Y}, \code{X ^= Y} & symmetric difference \\
+\code{crossprod(X, Y)}, \code{X * Y} & $X \times Y$, a set of \code{std::pair} \\
+\code{powset(X)} & $\mathcal{P}(X)$, a set of sets \\
+\bottomrule
+\end{tabularx}
+
+\begin{cpp}
+std::unordered_set< int > X {1, 2, 3}, Y {2, 3, 4};
+std::cout << (X | Y) << (X & Y) << (X - Y) << '\n';
+                            // {1, 2, 3, 4}{2, 3}{1}
+std::cout << powset(X) << '\n';
+                            // {{}, {1}, {2}, {3}, {1, 2}, {1, 3}, {2, 3}, {1, 2, 3}}
+\end{cpp}
+
+\subsection{User-defined symbol and state types}
+\label{sec:userdefined}
+
+A user-defined class needs \code{operator==}, a \code{std::hash}
+specialization, and a \code{to_string} function in the class's namespace
+(found by argument dependent lookup):
+\begin{cpp}
+struct Point
+{
+    int x, y;
+    bool operator==(const Point & p) const { return x == p.x && y == p.y; }
+};
+
+std::string to_string(const Point & p)
+{
+    return "<" + std::to_string(p.x) + "," + std::to_string(p.y) + ">";
+}
+
+namespace std
+{
+    template <>
+    struct hash< Point >
+    {
+        size_t operator()(const Point & p) const { return 31 * p.x + p.y; }
+    };
+}
+std::cout << std::vector< Point >{{1, 2}, {3, 4}};   // [<1,2>, <3,4>]
+\end{cpp}
+Inside the library, symbols and states are always printed with an
+unqualified \code{to_string} call (with \code{std::to_string} in scope), so
+both the \code{std::} overloads and user overloads are found.
+
+%===========================================================================
+\section{Regular languages}
+%===========================================================================
+
+\subsection{DFA}
+
+\begin{cpp}
+typedef std::string S_t;                           // type of the symbols
+typedef std::string Q_t;                           // type of the states
+typedef std::pair< Q_t, S_t > Q_t_S_t;
+typedef std::unordered_map< Q_t_S_t, Q_t > D_t;    // = DFA< S_t, Q_t >::Delta_type
+
+S_t a = "a", b = "b";
+Q_t q0 = "q0", q1 = "q1", q2 = "q2";
+std::unordered_set< S_t > S {a, b};
+std::unordered_set< Q_t > Q {q0, q1, q2};
+std::unordered_set< Q_t > F {q2};
+D_t delta;
+delta[{q0, a}] = q0;  delta[{q0, b}] = q1;
+delta[{q1, a}] = q1;  delta[{q1, b}] = q2;
+delta[{q2, a}] = q0;  delta[{q2, b}] = q2;
+
+DFA< S_t, Q_t > M(S, Q, q0, F, delta);
+std::vector< S_t > w {a, b, a, a};
+std::cout << M(w) << '\n';                         // 0: M rejects abaa
+for (auto & id : M.IDs(w)) std::cout << id << '\n';
+std::cout << M;
+\end{cpp}
+\begin{terminal}
+0
+(q0, [a, b, a, a])
+(q0, [b, a, a])
+(q1, [a, a])
+(q1, [a])
+(q1, [])
+Sigma: {a, b}
+Q:     {q0, q1, q2}
+q0:    q0
+F:     {q2}
+delta:
+          a   b
+  ->  q0  q0  q1
+      q1  q1  q2
+    * q2  q0  q2
+\end{terminal}
+In the transition table \texttt{->} marks the start state and \texttt{*} the
+final states.  \code{M.IDs(w)} has type
+\code{std::vector< std::pair< Q_t, std::vector< S_t > > >}.
+
+\begin{longtable}{@{}p{0.43\linewidth}p{0.53\linewidth}@{}}
+\toprule
+Member & Meaning \\
+\midrule
+\endhead
+\code{Sigma()}, \code{Q()}, \code{q0()}, \code{F()}, \code{delta()} & the 5-tuple \\
+\code{size()} & $|Q|$ \\
+\code{delta(q, a)} & $\delta(q, a)$ \\
+\code{delta_hat(q, w)} & $\hat\delta(q, w)$ \\
+\code{M(w)}, \code{accepts(w)} & $w \in L(M)$? \\
+\code{IDs(w)} & the computation on $w$ \\
+\code{complement()}, \code{~M} & DFA for $\Sigma^* - L(M)$ \\
+\code{intersection(M2)}, \code{M & M2} & product DFA for $L(M) \cap L(M_2)$; states are \code{std::pair<Q, Q2>} \\
+\code{union_(M2)}, \code{M | M2} & product DFA for $L(M) \cup L(M_2)$ \\
+\code{difference(M2)}, \code{M - M2} & product DFA for $L(M) - L(M_2)$ \\
+\code{to_NFA()} & the same automaton as an \code{NFA<S, Q>} \\
+\code{minimize()} & minimal DFA; its states are blocks of equivalent states, \code{std::unordered_set<Q>} \\
+\code{reachable()} & remove unreachable states \\
+\code{renumber()} & rename the reachable states $0, 1, 2, \ldots$ (a \code{DFA<S, int>}) \\
+\code{map_states(f)} & rename every state $q$ to $f(q)$ \\
+\code{is_empty()} & $L(M) = \emptyset$? \\
+\code{equivalent(M2)} & $L(M) = L(M_2)$? \\
+\code{distinguishing_word(M2)} & a shortest word in exactly one of the languages \\
+\code{accepted_words(n)} & accepted words of length $\le n$ (shortlex order) \\
+\bottomrule
+\end{longtable}
+
+\textbf{Example: minimization.}  The states of \code{minimize()} are the
+equivalence classes, so the result shows which states were merged;
+\code{renumber()} gives compact names.  For a DFA for binary numbers
+divisible by 3 in which every state was duplicated:
+\begin{terminal}
+minimized:                          renumbered:
+Q:     {{0, 3}, {1, 4}, {2, 5}}     Q:     {0, 1, 2}
+q0:    {0, 3}                       q0:    0
+F:     {{0, 3}}                     F:     {0}
+delta:                              delta:
+              0       1                      0  1
+  ->* {0, 3}  {0, 3}  {1, 4}          ->* 0  0  1
+      {1, 4}  {2, 5}  {0, 3}              1  2  0
+      {2, 5}  {1, 4}  {2, 5}              2  1  2
+\end{terminal}
+
+\subsection{NFA}
+\label{sec:nfa}
+
+An NFA has, besides $\delta$, an optional map \code{epsilon} for
+$\varepsilon$-moves; missing keys mean the empty set.
+\begin{cpp}
+typedef NFA< char, std::string > N_t;
+N_t::Delta_type delta;               // unordered_map< pair<Q, S>, unordered_set<Q> >
+N_t::Epsilon_type eps;               // unordered_map< Q, unordered_set<Q> >
+delta[{"q0", '0'}] = {"q0", "q1"};
+delta[{"q0", '1'}] = {"q0"};
+delta[{"q1", '1'}] = {"q2"};
+N_t N({'0', '1'}, {"q0", "q1", "q2"}, "q0", {"q2"}, delta, eps);  // strings ending in 01
+
+N(std::string("1101"));              // true
+for (auto & id : N.IDs(std::string("1001"))) std::cout << id << '\n';
+std::cout << N.to_DFA() << N.to_regex() << '\n';
+\end{cpp}
+\begin{terminal}
+({q0}, [1, 0, 0, 1])
+({q0}, [0, 0, 1])
+({q0, q1}, [0, 1])
+({q0, q1}, [1])
+({q0, q2}, [])
+Sigma: {0, 1}
+Q:     {{q0}, {q0, q1}, {q0, q2}}
+q0:    {q0}
+F:     {{q0, q2}}
+delta:
+                0         1
+  ->  {q0}      {q0, q1}  {q0}
+      {q0, q1}  {q0, q1}  {q0, q2}
+    * {q0, q2}  {q0, q1}  {q0}
+(0|1)*01
+\end{terminal}
+
+\begin{longtable}{@{}p{0.43\linewidth}p{0.53\linewidth}@{}}
+\toprule
+Member & Meaning \\
+\midrule
+\endhead
+\code{Sigma()}, \code{Q()}, \code{q0()}, \code{F()}, \code{delta()}, \code{epsilon()} & the tuple \\
+\code{delta(q, a)}, \code{eclose(q)}, \code{eclose(S)} & $\delta(q,a)$, $\varepsilon$-closures \\
+\code{delta_hat(S, w)} & $\hat\delta(S, w)$ \\
+\code{N(w)}, \code{accepts(w)}, \code{IDs(w)} & acceptance and computation (IDs are (set of states, remaining input)) \\
+\code{union_(N2)}, \code{N | N2} & NFA for $L(N) \cup L(N_2)$ \\
+\code{concatenation(N2)}, \code{N + N2} & NFA for $L(N)L(N_2)$ \\
+\code{star()} & NFA for $L(N)^*$ \\
+\code{to_DFA()} & subset construction; states are \code{std::unordered_set<Q>} \\
+\code{to_regex()} & state elimination, returns \code{Regex<S>} \\
+\code{renumber()}, \code{map_states(f)} & renaming of states \\
+\bottomrule
+\end{longtable}
+
+\textbf{State types of the closure operations.}  The union, concatenation
+and star constructions need the states of two machines to be disjoint and
+sometimes need a brand-new state.  A generic type \code{Q} has no ``fresh''
+values, so the result has states of type \code{std::pair<int, Q>}: a state
+$q$ of the first machine becomes $(1, q)$, of the second machine $(2, q)$,
+and the new state is $(0, q_0)$.  Both operands must have the same state
+type; to combine machines whose state types differ (for example $N$ and
+\code{N.star()}), first call \code{renumber()}:
+\code{(N.renumber() | N.star().renumber())}.
+
+\subsection{Regular expressions}
+
+\code{Regex<S>} is an immutable regular expression over symbols of type
+\code{S}.  Expressions are built with static constructors and operators or
+parsed from text:
+\begin{cpp}
+typedef Regex< char > R;
+R a = R::symbol('a'), b = R::symbol('b');
+R r1 = (a | b).star() + a + b + b;          // |  union,  +  concatenation,  star()
+R r2 = R::parse("(a|b)*abb");
+std::cout << (r1 == r2) << ' ' << r2(std::string("aabb")) << '\n';   // 1 1
+std::cout << r2.derivative('a') << '\n';                               // bb|(a|b)*abb
+auto N = r2.to_NFA();                         // NFA< char, int >, Thompson
+\end{cpp}
+
+\textbf{Syntax.}  \texttt{|} is union, juxtaposition is concatenation,
+the postfix operators are \texttt{*}, \texttt{+} ($r^+ = rr^*$) and
+\texttt{?} ($\varepsilon \mid r$); parentheses group; \texttt{()} or
+\texttt{ε} is $\varepsilon$ and \texttt{∅} is $\emptyset$; \verb|\c| is the
+character \texttt{c} as a symbol (for meta characters); whitespace is
+ignored.  A symbol whose text has several characters is written in angle
+brackets: \code{Regex<std::string>::parse("<if>(<x>|<y>)*<fi>")}.  For other
+symbol types, pass a function that converts the text of a symbol:
+\code{Regex<int>::parse("<10>(<20>)*", [](const std::string & s){ return std::stoi(s); })}.
+\code{str()} prints in the same syntax, so \code{parse(r.str()) == r}.
+
+\begin{longtable}{@{}p{0.43\linewidth}p{0.53\linewidth}@{}}
+\toprule
+Member & Meaning \\
+\midrule
+\endhead
+\code{empty()}, \code{epsilon()}, \code{symbol(a)}, \code{any_of(v)} & $\emptyset$, $\varepsilon$, $a$, $a_1 \mid \cdots \mid a_n$ \\
+\code{r | s}, \code{r + s}, \code{r.star()} & union, concatenation, Kleene star \\
+\code{r.plus()}, \code{r.optional()} & $rr^*$, $\varepsilon \mid r$ \\
+\code{parse(text)}, \code{parse(text, f)}, \code{str()} & text syntax \\
+\code{r(w)}, \code{accepts(w)} & $w \in L(r)$? (Brzozowski derivatives) \\
+\code{nullable()}, \code{derivative(a)} & $\varepsilon \in L(r)$?, $\partial_a r$ \\
+\code{to_NFA()}, \code{to_NFA(Sigma)} & Thompson's construction (\code{NFA<S, int>}) \\
+\code{kind()}, \code{sym()}, \code{children()}, \code{symbols()} & structure of the expression \\
+\code{==}, \code{!=}, \code{hash()} & equality of canonical forms \\
+\bottomrule
+\end{longtable}
+
+%===========================================================================
+\section{Context-free languages}
+%===========================================================================
+
+\subsection{CFG and the CYK parser}
+
+\code{CFG<T>} is a grammar $G = (V, \Sigma, R, S)$; variables and terminals
+are values of the same type \code{T} and $V \cap \Sigma = \emptyset$.  A
+rule is a \code{std::pair< T, std::vector<T> >}; an empty right hand side is
+an $\varepsilon$-rule.  For \code{T = std::string} or \code{char} a grammar
+can also be written as text (left hand sides are the variables, the first
+one is the start variable, everything else is a terminal; for
+\code{std::string} symbols are separated by blanks, for \code{char} every
+non-blank character is a symbol):
+\begin{cpp}
+CFG< std::string >::Rules_type R { {"S", {"a", "S", "b"}}, {"S", {}} };
+CFG< std::string > G({"S"}, {"a", "b"}, R, "S");
+auto G2 = CFG< std::string >::from_string("S -> a S b | ε");
+auto G3 = CFG< char >::from_string("S -> (S)S | ε");
+
+std::vector< std::string > w {"a", "a", "b", "b"};
+std::cout << G(w) << '\n';                              // 1
+std::cout << *G.parse_tree(w) << '\n';                  // (S a (S a (S ε) b) b)
+std::cout << G.parse_tree(w)->pretty();
+\end{cpp}
+\begin{terminal}
+S
+|-- a
+|-- S
+|   |-- a
+|   |-- S
+|   |   `-- ε
+|   `-- b
+`-- b
+\end{terminal}
+
+\begin{longtable}{@{}p{0.43\linewidth}p{0.53\linewidth}@{}}
+\toprule
+Member & Meaning \\
+\midrule
+\endhead
+\code{V()}, \code{Sigma()}, \code{R()}, \code{S()} & the grammar \\
+\code{G(w)}, \code{accepts(w)} & $w \in L(G)$? (CYK) \\
+\code{parse_tree(w)} & a parse tree in $G$ (\code{std::optional<ParseTree<T>>}) \\
+\code{CYK_table(w)} & \code{table[len-1][i]} $= \{A : A \Rightarrow^* w_i \cdots w_{i+len-1}\}$ \\
+\code{nullable()} & $\{A : A \Rightarrow^* \varepsilon\}$ \\
+\code{to_PDA()} & an equivalent \code{PDA<T, int, T>} \\
+\code{from_string(text)} & grammar from text (\code{T} = \code{std::string} or \code{char}) \\
+\bottomrule
+\end{longtable}
+
+A \code{ParseTree<T>} has the fields \code{symbol}, \code{terminal} and
+\code{children}, and the methods \code{yield()}, \code{str()} and
+\code{pretty()}.  The CYK parser accepts \emph{every} context-free grammar
+--- the grammar does not have to be in Chomsky normal form, and may have
+$\varepsilon$-rules, unit rules (even cycles such as $A \to B$, $B \to A$)
+and long right hand sides --- and the parse trees are trees of the grammar
+as written (Section~\ref{sec:cyk}).
+
+The textbook example (HMU Example 7.34, $w = baaba$), printed from the
+longest substring down:
+\begin{terminal}
+  5: [{A, C, S}]
+  4: [{}, {A, C, S}]
+  3: [{}, {B}, {B}]
+  2: [{A, S}, {B}, {C, S}, {A, S}]
+  1: [{B}, {A, C}, {A, C}, {B}, {A, C}]
+parse tree: (S (A (B b) (A a)) (B (C (A a) (B b)) (C a)))
+\end{terminal}
+
+\subsection{PDA}
+
+\code{PDA<S, Q, G>} has three type parameters: input symbols, states and
+stack symbols.  As in Hopcroft--Motwani--Ullman, every move pops the top
+stack symbol $X$ and pushes a string $\gamma$ (\code{gamma[0]} becomes the
+new top; an empty vector just pops).  Input moves and $\varepsilon$-moves are
+given in two maps.  The PDA accepts by final state (default) or by empty
+stack.
+\begin{cpp}
+typedef PDA< char, std::string, char > P_t;     // {0^n 1^n : n >= 1}
+P_t::Delta_type delta;                           // (q, a, X) -> {(p, gamma), ...}
+P_t::Epsilon_type eps;                           // (q, X)    -> {(p, gamma), ...}
+delta[{"q0", '0', 'Z'}] = {{"q0", {'X', 'Z'}}};
+delta[{"q0", '0', 'X'}] = {{"q0", {'X', 'X'}}};
+delta[{"q0", '1', 'X'}] = {{"q1", {}}};
+delta[{"q1", '1', 'X'}] = {{"q1", {}}};
+eps[{"q1", 'Z'}]        = {{"q2", {'Z'}}};
+P_t P({'0', '1'}, {'X', 'Z'}, {"q0", "q1", "q2"}, "q0", 'Z', {"q2"}, delta, eps);
+// P_t P2(..., delta, eps, P_t::EMPTY_STACK);   accept by empty stack
+std::cout << P(std::string("0011")) << '\n';     // 1
+for (auto & id : P.IDs(std::string("0011"))) std::cout << id << '\n';
+\end{cpp}
+\begin{terminal}
+(q0, [0, 0, 1, 1], [Z])
+(q0, [0, 1, 1], [X, Z])
+(q0, [1, 1], [X, X, Z])
+(q1, [1], [X, Z])
+(q1, [], [Z])
+(q2, [], [Z])
+\end{terminal}
+An ID is \code{std::tuple<Q, std::vector<S>, std::vector<G>>}: state,
+remaining input, stack (top first).  \code{P(w)} is an exact decision
+procedure, even for PDAs whose $\varepsilon$-moves can push forever
+(Section~\ref{sec:pda}); \code{P.IDs(w)} returns a shortest accepting
+computation, or an empty vector if $w$ is rejected.
+
+\code{G.to_PDA()} builds the standard one-state PDA of a grammar (expand a
+variable on top of the stack by a rule, match a terminal on top with the
+input, accept by empty stack):
+\begin{terminal}
+delta(0, a, a) = {(0, [])}
+delta(0, b, b) = {(0, [])}
+delta(0, ε, S) = {(0, []), (0, [a, S, b])}
+\end{terminal}
+
+\subsection{Shift-reduce parser (SLR(1))}
+
+\begin{cpp}
+auto G = CFG< std::string >::from_string(
+    "E -> E + T | T\n"
+    "T -> T * F | F\n"
+    "F -> ( E ) | id");
+SLRParser< std::string > P(G);          // throws std::invalid_argument if not SLR(1)
+std::vector< std::string > w {"id", "*", "id", "+", "id"};
+for (auto & step : P.trace(w)) std::cout << step << '\n';
+std::cout << *P.parse(w) << '\n';
+\end{cpp}
+\begin{terminal}
+0 | id * id + id $ | shift 5
+0 id 5 | * id + id $ | reduce F -> id
+0 F 2 | * id + id $ | reduce T -> F
+0 T 3 | * id + id $ | shift 7
+0 T 3 * 7 | id + id $ | shift 5
+0 T 3 * 7 id 5 | + id $ | reduce F -> id
+0 T 3 * 7 F 10 | + id $ | reduce T -> T * F
+0 T 3 | + id $ | reduce E -> T
+0 E 1 | + id $ | shift 6
+0 E 1 + 6 | id $ | shift 5
+0 E 1 + 6 id 5 | $ | reduce F -> id
+0 E 1 + 6 F 2 | $ | reduce T -> F
+0 E 1 + 6 T 9 | $ | reduce E -> E + T
+0 E 1 | $ | accept
+(E (E (T (T (F id)) * (F id))) + (T (F id)))
+\end{terminal}
+Each line shows the stack (states and grammar symbols), the remaining input
+and the action.  \code{P.table_str()} prints the ACTION/GOTO table and
+\code{P.items_str()} the LR(0) item sets.  For an ambiguous grammar such
+as $E \to E + E \mid a$ the constructor throws and lists the conflicts.
+
+\subsection{Turing machines}
+
+\code{TM<S, Q>} is a deterministic one-tape TM
+$M = (\Sigma, \Gamma, Q, q_0, B, F, \delta)$ with
+$\delta(q, X) = (p, Y, D)$, $D \in \{L, R\}$.  It halts when it enters a
+final state (accept) or when no move is defined (reject).  Since a TM may
+run forever, every run has a step limit: \code{M.run(w, n)} returns
+\code{ACCEPT}, \code{REJECT} or \code{TIMEOUT}, and \code{M(w)} throws
+\code{std::runtime_error} on a timeout.  \code{M.output(w)} is the tape
+after halting (for machines that compute functions).
+\begin{cpp}
+typedef TM< char, std::string > M_t;            // HMU Example 8.2: {0^n 1^n}
+M_t::Delta_type d;
+d[{"q0", '0'}] = {"q1", 'X', M_t::R};
+d[{"q1", '1'}] = {"q2", 'Y', M_t::L};
+// ... (the other 8 moves)
+M_t M({'0', '1'}, {'0', '1', 'X', 'Y', 'B'}, {"q0", "q1", "q2", "q3", "q4"},
+      "q0", 'B', {"q4"}, d);
+for (auto & id : M.IDs(std::string("0011"))) std::cout << M_t::ID_str(id) << '\n';
+\end{cpp}
+\begin{terminal}
+q0 0 0 1 1
+X q1 0 1 1
+X 0 q1 1 1
+X q2 0 Y 1
+q2 X 0 Y 1
+...
+X X Y Y q3 B
+X X Y Y B q4 B
+\end{terminal}
+
+%===========================================================================
+\section{Algorithms}
+%===========================================================================
+
+Throughout, $n = |Q|$, $k = |\Sigma|$ and $m$ is the length of the input.
+
+\subsection{Internal representation}
+
+Each constructor numbers the states $0..n-1$ and the symbols $0..k-1$
+(symbols in canonical sorted order) and stores, for a DFA, an array
+\texttt{trans[q*k + a]}; for an NFA, a vector of target lists per
+(state, symbol) and per state for $\varepsilon$; a byte array of final
+states; and the number of the start state.  All algorithms below work on
+these arrays and convert back to the user's types only to build their
+result.
+
+\subsection{DFA acceptance and IDs}
+
+$\hat\delta(q, \varepsilon) = q$ and $\hat\delta(q, wa) =
+\delta(\hat\delta(q, w), a)$: one table lookup per symbol, $O(m)$.
+\code{IDs} records $(q, \text{remaining input})$ after each step.
+
+\subsection{Complement and product constructions}
+
+\textbf{Complement}: same DFA with $F' = Q - F$ (correct because $\delta$
+is total).
+
+\textbf{Product}: for $M_1, M_2$ the product DFA has states $Q_1 \times
+Q_2$, start $(q_1, q_2)$ and $\delta((p, q), a) = (\delta_1(p, a),
+\delta_2(q, a))$.  The final states are $F_1 \times F_2$ for intersection,
+$F_1 \times Q_2 \cup Q_1 \times F_2$ for union and $F_1 \times (Q_2 - F_2)$
+for difference.  Only pairs reachable from the start pair are generated
+(breadth-first search), which gives the same language and is usually much
+smaller than $Q_1 \times Q_2$.  The intersection works over
+$\Sigma_1 \cap \Sigma_2$; union and difference require
+$\Sigma_1 = \Sigma_2$.  Time $O(|Q_1||Q_2|k)$ in the worst case.
+
+\subsection{Equivalence and emptiness}
+
+$L(M_1) \neq L(M_2)$ iff some reachable pair $(p, q)$ of the product has
+exactly one of $p \in F_1$, $q \in F_2$.  A breadth-first search of the
+product from $(q_1, q_2)$ with parent pointers finds such a pair, and the
+path to it is a \emph{shortest} distinguishing word.  $L(M) = \emptyset$
+iff no final state is reachable.
+
+\subsection{DFA minimization: Hopcroft's algorithm}
+
+First the unreachable states are removed.  Two states are equivalent if no
+word distinguishes them; the minimal DFA has one state per equivalence
+class.  The classes are found by partition refinement: start with the
+partition $\{F, Q - F\}$ and split blocks until for every block $B$, symbol
+$a$ and block $A$, either all or none of the states of $B$ go into $A$ on
+$a$.  Hopcroft's algorithm (1971) does this in $O(kn \log n)$:
+
+\begin{algo}
+$P \gets \{F,\ Q - F\}$  (non-empty blocks only)
+$W \gets \{$the smaller of $F$ and $Q - F\}$          // blocks to be used as splitters
+while $W \neq \emptyset$:
+    remove a block $A$ from $W$
+    for each symbol $a$:
+        $X \gets \delta^{-1}(A, a) = \{q : \delta(q, a) \in A\}$
+        for each block $Y \in P$ with $Y \cap X \neq \emptyset$ and $Y - X \neq \emptyset$:
+            replace $Y$ in $P$ by $Y \cap X$ and $Y - X$
+            if $Y \in W$: replace $Y$ in $W$ by both halves
+            else: add the smaller half to $W$
+\end{algo}
+
+The ``smaller half'' rule is what gives the $\log n$: a state can be in a
+newly added splitter only $O(\log n)$ times, because each time its block at
+most halves.  Implementation details:
+\begin{itemize}
+\item The inverse transitions $\delta^{-1}(p, a)$ are precomputed as lists.
+\item The partition is one array \texttt{elems} in which every block is a
+  contiguous range \texttt{[first, end)}, with \texttt{pos[q]} the index of
+  $q$ and \texttt{block[q]} its block.  To compute $Y \cap X$ the states of
+  $X$ are \emph{marked} by swapping them to the front of their block
+  (\texttt{[first, mid)}).  Splitting then takes time proportional to the
+  number of marked states, and blocks that are completely marked are not
+  split.
+\end{itemize}
+The result has one state per block; its states are the blocks themselves
+(\code{std::unordered_set<Q>}), and $\delta(B, a)$ is the block of
+$\delta(r, a)$ for any representative $r \in B$.  On a random DFA with
+200\,000 states the whole minimization (including building the result)
+takes about 1.6 seconds.  The tests compare the size of the result with an
+independent implementation of Moore's algorithm on 300 random DFAs.
+
+\subsection{NFA acceptance and \texorpdfstring{$\varepsilon$}{epsilon}-closure}
+
+$\mathrm{ECLOSE}(S)$ is computed by graph search along $\varepsilon$-edges,
+using a mark array.  Acceptance simulates the set of current states:
+\[ S_0 = \mathrm{ECLOSE}(\{q_0\}), \qquad
+   S_{i+1} = \mathrm{ECLOSE}\Big(\bigcup_{q \in S_i} \delta(q, a_{i+1})\Big),
+   \qquad w \in L \iff S_m \cap F \neq \emptyset, \]
+in time $O(m \cdot |\delta|)$ (instead of trying all computations, which
+is exponential).  The simulation stops early when the set becomes empty.
+
+\subsection{Subset construction (NFA \texorpdfstring{$\to$}{to} DFA)}
+
+The DFA states are sets of NFA states.  Starting from
+$\mathrm{ECLOSE}(\{q_0\})$, a worklist computes for every new set $S$ and
+symbol $a$ the set $\mathrm{ECLOSE}(\bigcup_{q \in S}\delta(q, a))$.  Sets
+are interned as sorted integer vectors in a hash table, so each distinct
+subset is created once.  Only reachable subsets are built (the empty set
+appears only if needed, as a dead state), and a set is final iff it
+contains a final NFA state.  The worst case is $2^n$ states; the test suite
+checks this blow-up on the NFA for ``the $k$-th symbol from the end is 1''
+($k+1$ states, minimal DFA with $2^k$ states, $k \le 8$).  For $k = 16$
+($65\,536$ DFA states) the construction takes about 1.4 seconds.
+
+\subsection{Union, concatenation, star of NFAs}
+
+The standard constructions, with $\varepsilon$-moves (states tagged as
+described in Section~\ref{sec:nfa}):
+\begin{itemize}
+\item \textbf{Union}: a new start state $(0, q_0)$ with $\varepsilon$-moves to
+  $(1, q_0^{(1)})$ and $(2, q_0^{(2)})$; $F = F_1 \cup F_2$ (tagged).
+\item \textbf{Concatenation}: start $(1, q_0^{(1)})$, an $\varepsilon$-move from
+  every $(1, f)$, $f \in F_1$, to $(2, q_0^{(2)})$; $F = F_2$ (tagged).
+\item \textbf{Star}: a new start state $(0, q_0)$ that is final, with an
+  $\varepsilon$-move to $(1, q_0)$, and $\varepsilon$-moves from every
+  $(1, f)$, $f \in F$, back to $(1, q_0)$; $F = \{(0, q_0)\} \cup F$
+  (tagged).  The new start state is needed: making the old start state final
+  could accept words that are not in $L^*$ if the old start state has
+  incoming moves.
+\end{itemize}
+The tests check the three constructions against their definitions
+($w \in L_1L_2$ iff some split $w = uv$ has $u \in L_1$, $v \in L_2$; and a
+dynamic program for $L^*$) on random NFAs.
+
+\subsection{NFA \texorpdfstring{$\to$}{to} regex: state elimination}
+
+\begin{enumerate}
+\item Remove useless states (not reachable from $q_0$ or not co-reachable to
+  $F$).
+\item Add a new start state $s$ with $s \xrightarrow{\varepsilon} q_0$ and a
+  new final state $f$ with $q \xrightarrow{\varepsilon} f$ for $q \in F$.
+  Parallel edges are merged with $\mid$, so there is at most one edge
+  $R_{ij}$ from $i$ to $j$.
+\item Eliminate the original states one at a time.  Eliminating $x$
+  replaces, for every in-neighbor $i$ and out-neighbor $j$ of $x$,
+  \[ R_{ij} \gets R_{ij} \mid R_{ix}\, R_{xx}^*\, R_{xj}. \]
+\item The answer is $R_{sf}$ ($\emptyset$ if there is no edge).
+\end{enumerate}
+The order of elimination does not change the language but changes the size
+of the expression a lot.  The library eliminates first the state with the
+smallest (in-degree $\times$ out-degree), a common heuristic, and the
+regex constructors simplify as they go (next section).  The tests convert
+random NFAs to regexes and back and check that the minimal DFAs are
+equivalent.
+
+\subsection{Regular expressions: canonical form}
+
+An expression is an immutable tree (shared with \code{std::shared_ptr}) with
+$n$-ary union and concatenation nodes; every node caches its hash, size and
+nullability.  The smart constructors keep every expression in a simplified
+canonical form:
+\begin{itemize}
+\item \textbf{union}: flattened (associativity), sorted by a fixed total order
+  on expressions (commutativity), duplicates removed (idempotence),
+  $\emptyset \mid r = r$, $\varepsilon \mid r = r$ if $r$ is nullable,
+  $r \mid r^* = r^*$, $\varepsilon \mid rr^* = \varepsilon \mid r^*r = r^*$;
+\item \textbf{concatenation}: flattened, $\emptyset r = r\emptyset = \emptyset$,
+  $\varepsilon r = r\varepsilon = r$, $r^*r^* = r^*$;
+\item \textbf{star}: $\emptyset^* = \varepsilon^* = \varepsilon$,
+  $(r^*)^* = r^*$, $(\varepsilon \mid r)^* = r^*$.
+\end{itemize}
+All rules preserve the language.  Because of the sorting, \code{==} on
+canonical forms identifies, e.g., \texttt{a|b} and \texttt{b|a}.
+
+\subsection{Regex acceptance: Brzozowski derivatives}
+
+The derivative of $L$ by a symbol $a$ is $\partial_a L = \{w : aw \in L\}$.
+For regular expressions it can be computed syntactically (Brzozowski 1964):
+\begin{align*}
+\partial_a \emptyset &= \partial_a \varepsilon = \emptyset\\
+\partial_a b &= \varepsilon \text{ if } a = b, \text{ and } \emptyset \text{ if } a \neq b\\
+\partial_a (r \mid s) &= \partial_a r \mid \partial_a s\\
+\partial_a (rs) &= (\partial_a r)\, s \;\mid\; \nu(r)\,\partial_a s\\
+\partial_a (r^*) &= (\partial_a r)\, r^*
+\end{align*}
+where $\nu(r) = \varepsilon$ if $r$ is nullable ($\varepsilon \in L(r)$) and
+$\emptyset$ otherwise.  Then
+\[ a_1 a_2 \cdots a_m \in L(r) \iff \varepsilon \in
+   L(\partial_{a_m} \cdots \partial_{a_2}\partial_{a_1} r), \]
+so \code{r(w)} takes derivatives symbol by symbol (stopping as soon as the
+derivative is $\emptyset$) and finally tests nullability.  Brzozowski proved
+that, modulo associativity, commutativity and idempotence of union --- which
+the canonical form enforces --- a regex has only finitely many derivatives,
+so the expressions stay small.  The tests compare this matcher with
+\code{std::regex}, with the Thompson NFA and with the minimal DFA on 300
+random expressions and all words of length $\le 5$.
+
+\subsection{Regex \texorpdfstring{$\to$}{to} NFA: Thompson's construction}
+
+Every subexpression becomes a fragment with one start and one final state:
+\begin{itemize}
+\item $\emptyset$: two states, no move; $\varepsilon$: $s
+  \xrightarrow{\varepsilon} f$; $a$: $s \xrightarrow{a} f$;
+\item $r_1 \mid \cdots \mid r_k$: new $s, f$ with $s \xrightarrow{\varepsilon}$
+  each fragment's start and each fragment's final $\xrightarrow{\varepsilon} f$;
+\item $r_1 \cdots r_k$: the fragments chained with $\varepsilon$-moves;
+\item $r^*$: new $s, f$ with $s \xrightarrow{\varepsilon} s_r$,
+  $s \xrightarrow{\varepsilon} f$, $f_r \xrightarrow{\varepsilon} s_r$,
+  $f_r \xrightarrow{\varepsilon} f$.
+\end{itemize}
+States are the integers $0, 1, 2, \ldots$ (\code{NFA<S, int>}); the NFA has
+$O(|r|)$ states and moves.
+
+\subsection{CYK for arbitrary grammars}
+\label{sec:cyk}
+
+The textbook CYK algorithm requires Chomsky normal form (CNF).  Converting
+to CNF can square the size of the grammar and, worse, the parse trees are
+then trees of a different grammar.  The library uses the variant of Lange
+and Lei\ss{} (2009), which only needs the grammar to be in \emph{binary
+normal form} (2NF: right hand sides of length $\le 2$):
+
+\begin{enumerate}
+\item \textbf{Binarize.}  $A \to X_1 X_2 \cdots X_k$ ($k \ge 3$) becomes
+  $A \to X_1 H_1$, $H_1 \to X_2 H_2$, \ldots, $H_{k-2} \to X_{k-1} X_k$
+  with new helper variables $H_i$.  The grammar grows only linearly.
+\item \textbf{Nullable symbols.} $E = \{A : A \Rightarrow^* \varepsilon\}$
+  by the usual fixpoint.  For each nullable $A$ we record the rule that
+  first made it nullable (to build $\varepsilon$-subtrees later).
+\item \textbf{Unit relation.}  $X \leadsto Y$ (``$X$ derives $Y$ alone'')
+  if there is a rule $X \to Y$, $X \to YC$ or $X \to CY$ with $C \in E$.
+\item \textbf{Table.} Cell $(i, j)$ is the set of symbols (variables
+  \emph{and} terminals) that derive $w_i \cdots w_{j-1}$:
+\begin{algo}
+for $len = 1, \ldots, m$, for $i = 0, \ldots, m - len$, with $j = i + len$:
+    if $len = 1$: $T[i, j] \gets \{w_i\}$
+    else: $T[i, j] \gets \{X : X \to YZ,\ Y \in T[i, h],\ Z \in T[h, j]$ for some $i < h < j\}$
+    close $T[i, j]$ under $\leadsto$:  if $Y \in T[i, j]$ and $X \leadsto Y$ then add $X$
+\end{algo}
+  and $w \in L(G)$ iff $S \in T[0, m]$ (or $S \in E$ when $m = 0$).
+\end{enumerate}
+
+Why it is correct: let $X \Rightarrow^* w_i \cdots w_{j-1}$ (non-empty)
+and look at the first rule $X \to \alpha$, $|\alpha| \le 2$.  If
+$\alpha = Y$ then $Y$ derives the same string (unit step).  If $\alpha = YZ$
+with $Y \Rightarrow^* u$, $Z \Rightarrow^* v$, $uv = w_i \cdots w_{j-1}$:
+when $u, v$ are both non-empty the binary step finds $X$; when $u =
+\varepsilon$ then $Y \in E$ and $Z$ derives the whole string (unit step
+$X \to YZ$ with $Y$ nullable), and symmetrically.  The time is $O(m^3
+|R|)$, like CNF-CYK, with a grammar that is only linearly larger.
+
+\textbf{Parse trees.}  When a symbol enters a cell, a back pointer
+records how: a terminal; a binary rule and the split point $h$; or a unit
+step (the rule and which side was nullable).  Within a cell the back
+pointers of unit steps always point to symbols that entered the cell
+earlier, so they never form a cycle, even for grammars with unit cycles
+such as $A \to B$, $B \to A$.  The same holds for the $\varepsilon$-rules
+recorded in step 2.  The tree is rebuilt top-down from $(S, 0, m)$:
+\code{expand(X, i, j)} returns a leaf for a terminal, a node labeled $X$
+for an original variable, and --- for a helper variable $H$ --- just the
+list of children, so the helpers disappear and every node of the result
+corresponds to a rule of the \emph{original} grammar.  The tests check on
+300 random grammars (with $\varepsilon$-rules, unit rules, long rules) that
+the recognizer agrees with an independent oracle that enumerates the
+language up to length 6, and that every returned tree is a valid parse tree
+whose yield is $w$.
+
+\subsection{PDA acceptance: pushdown reachability (post*)}
+\label{sec:pda}
+
+The obvious algorithm --- breadth-first search over all IDs $(q, w, \gamma)$
+--- only \emph{semi}-decides acceptance: $\varepsilon$-moves can push symbols
+forever, so the set of IDs can be infinite and the search may never end on a
+word that is rejected.  For example a PDA with $\delta(p, \varepsilon, Z) \ni
+(p, XZ)$ has infinitely many IDs on every input.  The library decides
+acceptance exactly by using the fact that the set of configurations
+reachable in a pushdown system is \emph{regular} (B\"uchi 1964) and can be
+computed by a saturation algorithm (Bouajjani, Esparza, Maler 1997;
+Schwoon 2002).
+
+\textbf{Step 1: combine the PDA with the input.}  A pushdown system has
+control locations and rules $\langle p, X\rangle \hookrightarrow \langle p',
+\gamma\rangle$ (no input).  For $w = a_1 \cdots a_m$ use the control
+locations $(q, i)$, ``in state $q$ having read $i$ symbols'':
+\begin{itemize}
+\item $(p, \gamma) \in \delta(q, a, X)$ gives
+  $\langle (q, i), X \rangle \hookrightarrow \langle (p, i+1), \gamma\rangle$
+  for every $i$ with $a_{i+1} = a$;
+\item $(p, \gamma) \in \delta(q, \varepsilon, X)$ gives
+  $\langle (q, i), X \rangle \hookrightarrow \langle (p, i), \gamma\rangle$
+  for every $i$.
+\end{itemize}
+Rules that push more than two symbols are split into a chain of rules with
+new intermediate locations, so that $|\gamma| \le 2$.
+
+\textbf{Step 2: post*.}  A \emph{P-automaton} is a finite automaton over
+the stack alphabet whose initial states are the control locations; it
+accepts the configuration $\langle p, \gamma \rangle$ iff it has a path from
+$p$ labeled $\gamma$ to a final state.  Start with the automaton for the
+single configuration $\langle (q_0, 0), Z_0\rangle$ (one transition
+$(q_0, 0) \xrightarrow{Z_0} s_f$, with $s_f$ final) and add transitions
+until nothing changes:
+
+\begin{algo}
+$trans \gets \{((q_0,0),\ Z_0,\ s_f)\}$;  $rel \gets \emptyset$
+while $trans \neq \emptyset$:
+    pop $t = (p, \gamma, q)$ from $trans$;  if $t \in rel$: continue;  add $t$ to $rel$
+    if $\gamma \neq \varepsilon$:
+        for each rule $\langle p,\gamma\rangle \hookrightarrow \langle p',\varepsilon\rangle$:  add $(p', \varepsilon, q)$ to $trans$
+        for each rule $\langle p,\gamma\rangle \hookrightarrow \langle p',\gamma_1\rangle$:  add $(p', \gamma_1, q)$ to $trans$
+        for each rule $\langle p,\gamma\rangle \hookrightarrow \langle p',\gamma_1\gamma_2\rangle$:
+            add $(p', \gamma_1, q_{p',\gamma_1})$ to $trans$;  add $(q_{p',\gamma_1}, \gamma_2, q)$ to $rel$
+            for each $(p'', \varepsilon, q_{p',\gamma_1}) \in rel$:  add $(p'', \gamma_2, q)$ to $trans$
+    else:
+        for each $(q, \gamma', q') \in rel$:  add $(p, \gamma', q')$ to $trans$
+\end{algo}
+Here $q_{p',\gamma_1}$ is one new automaton state per pair
+$(p', \gamma_1)$.  Transitions are only added, and there are polynomially
+many possible transitions, so the algorithm terminates; the final automaton
+accepts exactly the reachable configurations.
+
+\textbf{Step 3: read off the answer.}  $w$ is accepted by final state iff
+for some $f \in F$ the automaton has a path from $(f, m)$ to $s_f$ (some
+configuration $\langle (f, m), \gamma\rangle$ is reachable); by empty stack
+iff for some $q$ there is a path from $(q, m)$ to $s_f$ using only
+$\varepsilon$-transitions (the configuration $\langle (q, m),
+\varepsilon\rangle$ is reachable).  Everything is polynomial in $m$ and the
+size of the PDA.
+
+\textbf{Computations.}  \code{IDs(w)} first decides acceptance with post*.
+If $w$ is accepted, a breadth-first search over IDs (with parent pointers
+and a visited set) \emph{is} guaranteed to terminate, because an accepting
+ID exists at some finite depth and every ID has finitely many successors;
+it returns a shortest accepting computation.
+
+The tests check post* on deterministic and nondeterministic PDAs (both
+acceptance modes), on PDAs with infinite $\varepsilon$-push loops, on pushes
+of more than two symbols, and on the PDAs produced by \code{CFG::to_PDA()}
+for 300 random grammars, against the CYK parser.
+
+\subsection{SLR(1) parsing}
+
+The SLR(1) parser follows the Dragon book (Aho, Lam, Sethi, Ullman, \S4.6).
+The grammar is augmented with $S' \to S$.  An LR(0) item is a rule with a
+dot, $A \to \alpha \cdot \beta$;
+$\mathrm{CLOSURE}(I)$ adds $B \to \cdot \gamma$ for every item
+$A \to \alpha \cdot B \beta$ in $I$; $\mathrm{GOTO}(I, X)$ is the closure of
+the items of $I$ with the dot moved over $X$.  The canonical collection of
+item sets is built by a worklist from $\mathrm{CLOSURE}(\{S' \to \cdot S\})$.
+With the usual FIRST and FOLLOW sets (computed as fixpoints, taking
+nullable symbols into account) the table is
+\begin{itemize}
+\item $\mathrm{ACTION}[I, a] = $ shift $\mathrm{GOTO}(I, a)$ if
+  $A \to \alpha \cdot a \beta \in I$;
+\item $\mathrm{ACTION}[I, a] = $ reduce $A \to \alpha$ if
+  $A \to \alpha\,\cdot \in I$ and $a \in \mathrm{FOLLOW}(A)$;
+\item $\mathrm{ACTION}[I, \$] = $ accept if $S' \to S\,\cdot \in I$.
+\end{itemize}
+An entry with two different actions is a shift/reduce or reduce/reduce
+conflict: the grammar is not SLR(1) and the constructor throws an exception
+listing all conflicts.  The driver keeps a stack of states and a parallel
+stack of subtrees; a reduction by $A \to \alpha$ pops $|\alpha|$ subtrees
+and pushes a node $A$ with them as children (moved, not copied, so parsing
+is linear).  For the expression grammar the parser has the 12 states of the
+Dragon book, and the tests check that on 300 random expressions it returns
+exactly the same parse tree as the CYK parser (the grammar is unambiguous,
+so the trees must coincide).
+
+\subsection{Turing machines}
+
+The tape is a \code{std::deque} that grows with blanks at either end, so
+moving left from the first cell works.  Each step looks up $\delta(q, X)$ in
+a hash table, writes, moves and changes state.  IDs are printed in the
+HMU form $X_1 \cdots X_{i-1}\, q\, X_i \cdots X_n$ with leading and trailing
+blanks removed (except the scanned cell).  The test reproduces the
+computation of HMU Example 8.2 on $0011$ exactly.
+
+%===========================================================================
+\section{Testing}
+%===========================================================================
+
+\code{make test} runs seven test programs (\file{tests/test\_*.cpp}) with
+about 540\,000 checks.  Besides hand-written examples from the textbooks
+(HMU Examples 2.6, 2.18, 6.2, 7.34, 8.2; the Dragon book expression
+grammar), most tests compare two independent algorithms on random inputs:
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Algorithm & Checked against \\
+\midrule
+\code{to_string}, \code{hash} & expected strings from the project description;
+    equal sets built in different orders and bucket counts \\
+DFA complement, $\cap$, $\cup$, $-$ & the Boolean combination of the two answers, all words of length $\le 8$ \\
+Hopcroft minimization & Moore's algorithm (sizes), equivalence with the input, 300 random DFAs \\
+subset construction & the NFA itself, 200 random NFAs, all words $\le 7$ \\
+NFA $\cup$, $\cdot$, $^*$ & the definitions of the operations \\
+NFA $\to$ regex & regex $\to$ NFA $\to$ DFA, equivalence \\
+regex derivatives & \code{std::regex}, Thompson NFA, minimal DFA \\
+CYK recognizer and trees & bounded enumeration of the language; tree validity \\
+SLR(1) & CYK (identical trees) \\
+PDA (post*) & language definitions; CFG $\to$ PDA vs.\ CYK \\
+\bottomrule
+\end{tabularx}
+
+All tests also pass when compiled with Clang and with
+\verb|-fsanitize=address,undefined|.
+
+%===========================================================================
+\section{Design notes and limitations}
+%===========================================================================
+
+\begin{itemize}
+\item As required by the project, \code{std::to_string} overloads and
+  \code{std::hash} specializations for standard types are added to
+  namespace \code{std}.  Strictly speaking the C++ standard only allows
+  specializations of \code{std} templates for user-defined types, but this
+  works with all mainstream compilers.  (One consequence: \code{std::hash}
+  of \code{std::vector<bool>} becomes ambiguous; avoid
+  \code{vector<bool>} as a symbol or state.)
+\item \code{std::to_string(double)} keeps the standard format
+  (\texttt{3.140000}); \code{bool} prints as \texttt{true}/\texttt{false}.
+\item The closure operations of NFAs return machines whose states are
+  \code{std::pair<int, Q>}; use \code{renumber()} to get back to
+  \code{int} states (Section~\ref{sec:nfa}).
+\item Turing machine runs have a step limit, because halting is
+  undecidable.
+\item Parse trees are recursive structures; for inputs with hundreds of
+  thousands of nested nodes the recursion depth may exceed the default
+  stack size.
+\item State elimination produces correct but sometimes long expressions;
+  the result depends on the elimination order.
+\end{itemize}
+
+%===========================================================================
+\section*{References}
+\addcontentsline{toc}{section}{References}
+%===========================================================================
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2em]
+\item J.~E.~Hopcroft, R.~Motwani, J.~D.~Ullman. \emph{Introduction to
+  Automata Theory, Languages, and Computation}, 3rd ed. Addison-Wesley, 2006.
+\item M.~Sipser. \emph{Introduction to the Theory of Computation}, 3rd ed.
+  Cengage, 2012.
+\item J.~E.~Hopcroft. An $n \log n$ algorithm for minimizing states in a
+  finite automaton. \emph{Theory of Machines and Computations}, 1971.
+\item J.~A.~Brzozowski. Derivatives of regular expressions. \emph{Journal
+  of the ACM} 11(4), 1964.
+\item K.~Thompson. Regular expression search algorithm.
+  \emph{Communications of the ACM} 11(6), 1968.
+\item M.~Lange, H.~Lei\ss. To CNF or not to CNF? An efficient yet
+  presentable version of the CYK algorithm. \emph{Informatica Didactica} 8,
+  2009.
+\item A.~Bouajjani, J.~Esparza, O.~Maler. Reachability analysis of
+  pushdown automata: application to model-checking. \emph{CONCUR}, 1997.
+\item S.~Schwoon. \emph{Model-Checking Pushdown Systems}. PhD thesis,
+  TU M\"unchen, 2002.
+\item A.~V.~Aho, M.~S.~Lam, R.~Sethi, J.~D.~Ullman. \emph{Compilers:
+  Principles, Techniques, and Tools}, 2nd ed. Addison-Wesley, 2006.
+\end{enumerate}
+
+\end{document}
