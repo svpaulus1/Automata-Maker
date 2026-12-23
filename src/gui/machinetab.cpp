@@ -1,0 +1,535 @@
+#include "machinetab.h"
+#include "canvas.h"
+#include "examples.h"
+#include "layout.h"
+#include "storage.h"
+#include "tape.h"
+#include "theme.h"
+
+#include <QButtonGroup>
+#include <QComboBox>
+#include <QDrag>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+using core::Kind;
+
+namespace
+{
+    QString qs(const std::string & s) { return QString::fromStdString(s); }
+
+    QStringList qlist(const std::vector< std::string > & v)
+    {
+        QStringList l;
+        for (const std::string & s : v) l << qs(s);
+        return l;
+    }
+
+    // A state that can be dragged onto the canvas (or clicked).
+    class Chip : public QToolButton
+    {
+    public:
+        Chip(const QString & text, bool accepting) : accepting_(accepting)
+        {
+            setText(text);
+            setIcon(picture(18));
+            setIconSize(QSize(18, 18));
+            setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            setCursor(Qt::OpenHandCursor);
+            setToolTip(QObject::tr("Drag onto the canvas, or click to add one"));
+        }
+
+    protected:
+        void mousePressEvent(QMouseEvent * e) override
+        {
+            start_ = e->position().toPoint();
+            QToolButton::mousePressEvent(e);
+        }
+
+        void mouseMoveEvent(QMouseEvent * e) override
+        {
+            if (!(e->buttons() & Qt::LeftButton)
+                || (e->position().toPoint() - start_).manhattanLength() < 8) return;
+            auto * mime = new QMimeData;
+            mime->setData(Canvas::MIME, accepting_ ? "accepting" : "state");
+            auto * drag = new QDrag(this);
+            drag->setMimeData(mime);
+            const QPixmap pm = picture(56);
+            drag->setPixmap(pm);
+            drag->setHotSpot(QPoint(28, 28));
+            setDown(false);
+            drag->exec(Qt::CopyAction);
+        }
+
+    private:
+        QPixmap picture(int size) const
+        {
+            QPixmap pm(size * 2, size * 2);
+            pm.setDevicePixelRatio(2);
+            pm.fill(Qt::transparent);
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(QPen(theme::INK, 1.8));
+            p.setBrush(theme::PAPER);
+            const QRectF r(1.5, 1.5, size - 3, size - 3);
+            p.drawEllipse(r);
+            const qreal d = size / 7.0;
+            if (accepting_) p.drawEllipse(r.adjusted(d, d, -d, -d));
+            return pm;
+        }
+
+        bool accepting_;
+        QPoint start_;
+    };
+
+    QLabel * heading(const QString & text)
+    {
+        auto * l = new QLabel(text);
+        l->setObjectName("heading");
+        return l;
+    }
+}
+
+//=============================================================================
+// Undo: every change remembers the whole machine before and after
+//=============================================================================
+class MachineTab::Change : public QUndoCommand
+{
+public:
+    Change(MachineTab * tab, const core::Machine & before, const core::Machine & after, const QString & what)
+        : QUndoCommand(what), tab_(tab), before_(before), after_(after)
+    {
+    }
+    void undo() override { tab_->apply(before_); }
+    void redo() override { tab_->apply(after_); }
+
+private:
+    MachineTab * tab_;
+    core::Machine before_, after_;
+};
+
+//=============================================================================
+// Construction
+//=============================================================================
+MachineTab::MachineTab(Kind kind, QWidget * parent) : DocumentTab(parent), kind_(kind)
+{
+    canvas_ = new Canvas(kind);
+    problems_ = new QLabel;
+    problems_->setWordWrap(true);
+    problems_->setTextFormat(Qt::PlainText);
+    problems_->setContentsMargins(12, 6, 12, 6);
+    tape_ = new TapeWidget;
+    run_ = new RunBar;
+
+    auto * drawing = new QWidget;
+    auto * row = new QHBoxLayout;
+    row->setSpacing(0);
+    row->addWidget(canvas_, 1);
+    if (kind == Kind::PDA) row->addWidget(stack_ = new StackWidget);
+    auto * left = new QVBoxLayout(drawing);
+    left->setContentsMargins(0, 0, 0, 0);
+    left->setSpacing(0);
+    left->addWidget(buildToolbar());
+    left->addLayout(row, 1);
+    left->addWidget(problems_);
+
+    auto * split = new QSplitter;
+    split->addWidget(drawing);
+    split->addWidget(buildSide());
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 0);
+    split->setSizes({900, 360});
+    split->setChildrenCollapsible(false);
+
+    auto * box = new QVBoxLayout(this);
+    box->setContentsMargins(0, 0, 0, 0);
+    box->setSpacing(0);
+    box->addWidget(split, 1);
+    box->addWidget(tape_);
+    box->addWidget(run_);
+
+    connect(canvas_, &Canvas::changed, this, [this](const QString & what) { push(canvas_->machine(), what); });
+    connect(run_, &RunBar::runRequested, this, &MachineTab::compute);
+    connect(run_, &RunBar::stepChanged, this, &MachineTab::showStep);
+    connect(&undo_, &QUndoStack::cleanChanged, this, &DocumentTab::modifiedChanged);
+
+    loadExample(0);
+}
+
+QWidget * MachineTab::buildToolbar()
+{
+    auto * bar = new QWidget;
+    auto * row = new QHBoxLayout(bar);
+    row->setContentsMargins(12, 8, 12, 8);
+    row->setSpacing(6);
+
+    for (bool accepting : {false, true})
+    {
+        auto * chip = new Chip(accepting ? tr("Accepting state") : tr("State"), accepting);
+        connect(chip, &QToolButton::clicked, this, [=] { canvas_->addStateInView(accepting); });
+        row->addWidget(chip);
+    }
+    row->addSpacing(14);
+
+    auto * select = new QToolButton, * connect_mode = new QToolButton;
+    select->setText(tr("Select"));
+    select->setToolTip(tr("Drag states to move them. Drag from a state's edge to connect it."));
+    connect_mode->setText(tr("Connect"));
+    connect_mode->setToolTip(tr("Drag from one state to another. Drag out and back for a self-loop."));
+    auto * modes = new QButtonGroup(this);
+    modes->addButton(select, Canvas::SELECT);
+    modes->addButton(connect_mode, Canvas::CONNECT);
+    for (QToolButton * b : {select, connect_mode}) { b->setCheckable(true); row->addWidget(b); }
+    select->setChecked(true);
+    connect(modes, &QButtonGroup::idClicked, this, [=](int id) { canvas_->setMode(Canvas::Mode(id)); });
+    connect(canvas_, &Canvas::modeChanged, this, [=](int id) { modes->button(id)->setChecked(true); });
+    row->addSpacing(14);
+
+    auto tool = [&](const QString & text, const QString & tip, std::function< void() > action)
+    {
+        auto * b = new QToolButton;
+        b->setText(text);
+        b->setToolTip(tip);
+        connect(b, &QToolButton::clicked, this, action);
+        row->addWidget(b);
+    };
+    tool(tr("Arrange"), tr("Lay out the states automatically"), [this]
+    {
+        core::Machine m = canvas_->machine();
+        core::auto_layout(m);
+        push(m, tr("Arrange"));
+        canvas_->fit();
+    });
+    tool(tr("Fit"), tr("Fit the machine to the window (Ctrl+wheel zooms)"), [this] { canvas_->fit(); });
+    row->addStretch(1);
+    return bar;
+}
+
+void MachineTab::addConversion(QGridLayout * grid, const QString & text, const QString & tip,
+                               std::function< void() > action)
+{
+    auto * b = new QPushButton(text);
+    b->setToolTip(tip);
+    connect(b, &QPushButton::clicked, this, [=]
+    {
+        try { action(); }
+        catch (const std::exception & e) { run_->showError(QString::fromUtf8(e.what())); }
+    });
+    const int n = grid->count();
+    grid->addWidget(b, n / 2, n % 2);
+}
+
+QWidget * MachineTab::buildSide()
+{
+    auto * side = new QWidget;
+    side->setMinimumWidth(300);
+    auto * box = new QVBoxLayout(side);
+    box->setContentsMargins(8, 10, 12, 4);
+    box->setSpacing(8);
+
+    // conversions
+    auto * grid = new QGridLayout;
+    grid->setSpacing(6);
+    auto here = [this](core::Conversion (*convert)(const core::Machine &))
+    {
+        return [this, convert]
+        {
+            const core::Conversion c = convert(canvas_->machine());
+            replaceMachine(c.machine, run_->input(), qs(c.report));
+        };
+    };
+    auto elsewhere = [this](core::Conversion (*convert)(const core::Machine &))
+    {
+        return [this, convert]
+        {
+            const core::Conversion c = convert(canvas_->machine());
+            emit machineProduced(c.machine, run_->input(), qs(c.report));
+        };
+    };
+    auto to_regex = [this]
+    { emit regexProduced(qs(core::fa_to_regex(canvas_->machine())), run_->input()); };
+
+    if (kind_ == Kind::DFA)
+    {
+        addConversion(grid, tr("To NFA"), tr("Open this DFA in the NFA tab"), elsewhere(core::dfa_to_nfa));
+        addConversion(grid, tr("To regex"), tr("State elimination"), to_regex);
+        addConversion(grid, tr("Minimize"), tr("Merge equivalent states (Hopcroft)"), here(core::minimize));
+        addConversion(grid, tr("Complement"), tr("Accept exactly the words this DFA rejects"), here(core::complement));
+        addConversion(grid, tr("Add trap state"), tr("Draw the state that missing moves go to"), here(core::complete));
+    }
+    if (kind_ == Kind::NFA)
+    {
+        addConversion(grid, tr("To DFA"), tr("Subset construction"), elsewhere(core::nfa_to_dfa));
+        addConversion(grid, tr("To regex"), tr("State elimination"), to_regex);
+    }
+    addConversion(grid, tr("Rename states"), tr("Call the states q0, q1, ... starting at the start state"),
+                  here(core::renumber));
+    box->addWidget(heading(kind_ == Kind::DFA || kind_ == Kind::NFA ? tr("Convert") : tr("Tools")));
+    box->addLayout(grid);
+
+    // settings
+    auto * form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    form->setVerticalSpacing(6);
+    alphabet_ = new QLineEdit;
+    alphabet_->setToolTip(kind_ == Kind::TM ? tr("Input symbols. Empty: every tape symbol except the blank.")
+                                            : tr("Extra input symbols, besides the ones on the arrows."));
+    form->addRow(kind_ == Kind::TM ? tr("Input alphabet") : tr("Extra symbols"), alphabet_);
+    if (kind_ == Kind::PDA)
+    {
+        form->addRow(tr("Stack starts with"), bottom_ = new QLineEdit);
+        accept_ = new QComboBox;
+        accept_->addItems({tr("final state"), tr("empty stack")});
+        form->addRow(tr("Accept by"), accept_);
+        connect(accept_, &QComboBox::activated, this, &MachineTab::settingsEdited);
+    }
+    if (kind_ == Kind::TM) form->addRow(tr("Blank symbol"), blank_ = new QLineEdit);
+    for (QLineEdit * e : {alphabet_, bottom_, blank_})
+        if (e) connect(e, &QLineEdit::editingFinished, this, &MachineTab::settingsEdited);
+    box->addWidget(heading(tr("Settings")));
+    box->addLayout(form);
+
+    // trace, definition, conversion report
+    info_ = new QTabWidget;
+    steps_ = new QTableWidget;
+    steps_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    steps_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    steps_->setSelectionMode(QAbstractItemView::SingleSelection);
+    steps_->setShowGrid(false);
+    steps_->setWordWrap(false);
+    steps_->verticalHeader()->hide();
+    steps_->verticalHeader()->setDefaultSectionSize(26);
+    QStringList columns{tr("Step"), tr("State"), kind_ == Kind::TM ? tr("Tape") : tr("Unread")};
+    if (kind_ == Kind::PDA) columns << tr("Stack");
+    columns << tr("Move");
+    steps_->setColumnCount(int(columns.size()));
+    steps_->setHorizontalHeaderLabels(columns);
+    steps_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    steps_->horizontalHeader()->setDefaultSectionSize(62);
+    steps_->horizontalHeader()->setStretchLastSection(true);
+    connect(steps_, &QTableWidget::cellClicked, this, [this](int r) { run_->goTo(r); });
+
+    auto text = [&]
+    {
+        auto * t = new QPlainTextEdit;
+        t->setReadOnly(true);
+        t->setFont(theme::mono());
+        t->setLineWrapMode(QPlainTextEdit::NoWrap);
+        return t;
+    };
+    definition_ = text();
+    report_ = text();
+    report_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    info_->addTab(steps_, tr("Steps"));
+    info_->addTab(definition_, tr("Definition"));
+    info_->addTab(report_, tr("Conversion"));
+    info_->setTabVisible(2, false);
+    box->addWidget(info_, 1);
+    return side;
+}
+
+//=============================================================================
+// The machine
+//=============================================================================
+const core::Machine & MachineTab::machine() const { return canvas_->machine(); }
+
+void MachineTab::apply(const core::Machine & m)
+{
+    // Moving states around does not change what the machine does, so a run
+    // that is being looked at can stay.
+    core::Machine old = current_;
+    if (old.states.size() == m.states.size())
+        for (std::size_t i = 0; i < m.states.size(); ++i)
+        {
+            old.states[i].x = m.states[i].x;
+            old.states[i].y = m.states[i].y;
+        }
+    if (old != m) run_->reset();
+
+    current_ = m;
+    if (canvas_->machine() != m) canvas_->setMachine(m);
+
+    alphabet_->setText(qs(core::join(m.alphabet, " ")));
+    if (bottom_) bottom_->setText(qs(m.bottom));
+    if (accept_) accept_->setCurrentIndex(m.empty_stack ? 1 : 0);
+    if (blank_) blank_->setText(qs(m.blank));
+
+    const auto problems = core::validate(m);
+    problems_->setVisible(!problems.empty());
+    if (!problems.empty())
+    {
+        const bool fatal = problems[0].fatal;
+        problems_->setText(qs(problems[0].text));
+        problems_->setStyleSheet(QString("QLabel { color: %1; background: %2; }")
+                                     .arg((fatal ? theme::BAD : theme::MUTED).name(),
+                                          (fatal ? theme::BAD_SOFT : theme::PANEL).name()));
+    }
+    try { definition_->setPlainText(qs(core::definition(m))); }
+    catch (const std::exception & e) { definition_->setPlainText(QString::fromUtf8(e.what())); }
+}
+
+void MachineTab::push(const core::Machine & m, const QString & what)
+{
+    if (m == current_) return;
+    undo_.push(new Change(this, current_, m, what));
+}
+
+void MachineTab::start(const core::Machine & m, const QString & input)
+{
+    undo_.clear();
+    apply(m);
+    canvas_->fit();
+    run_->setInput(input);
+    info_->setTabVisible(2, false);
+}
+
+void MachineTab::replaceMachine(const core::Machine & m, const QString & input, const QString & report)
+{
+    push(m, tr("Convert"));
+    canvas_->fit();
+    if (run_->input() != input) run_->setInput(input);
+    report_->setPlainText(report);
+    info_->setTabVisible(2, !report.isEmpty());
+    if (!report.isEmpty()) info_->setCurrentIndex(2);
+}
+
+void MachineTab::settingsEdited()
+{
+    core::Machine m = canvas_->machine();
+    m.alphabet = core::split_symbols(alphabet_->text().replace(',', ' ').toStdString(), {});
+    auto symbol = [](QLineEdit * e, std::string & value)
+    {
+        if (!e) return;
+        const std::string s = e->text().simplified().remove(' ').toStdString();
+        if (!s.empty()) value = s;
+        e->setText(qs(value));
+    };
+    symbol(bottom_, m.bottom);
+    symbol(blank_, m.blank);
+    if (accept_) m.empty_stack = accept_->currentIndex() == 1;
+    push(m, tr("Change settings"));
+}
+
+//=============================================================================
+// Running
+//=============================================================================
+void MachineTab::compute()
+{
+    try { trace_ = core::run(canvas_->machine(), run_->input().toStdString()); }
+    catch (const std::exception & e)
+    {
+        run_->showError(QString::fromUtf8(e.what()));
+        return;
+    }
+
+    const int n = int(trace_.steps.size());
+    steps_->setRowCount(n);
+    for (int i = 0; i < n; ++i)
+    {
+        const core::Step & s = trace_.steps[i];
+        QStringList cells{QString::number(i), qs(s.state)};
+        if (kind_ == Kind::TM)
+        {
+            // the cell under the head in brackets
+            QString tape;
+            for (std::size_t c = 0; c < s.tape.size(); ++c)
+                tape += long(c) + s.origin == s.head ? "[" + qs(s.tape[c]) + "]" : qs(s.tape[c]);
+            cells << tape;
+        }
+        else
+            cells << qs(core::word_text(std::vector< std::string >(trace_.input.begin() + s.consumed,
+                                                                  trace_.input.end())));
+        if (kind_ == Kind::PDA) cells << (s.stack.empty() ? tr("empty") : qs(core::word_text(s.stack)));
+        cells << qs(s.move);
+        for (int c = 0; c < cells.size(); ++c)
+        {
+            auto * item = new QTableWidgetItem(cells[c]);
+            item->setToolTip(cells[c]);
+            steps_->setItem(i, c, item);
+        }
+    }
+    for (int c = 0; c + 1 < steps_->columnCount(); ++c)
+    {
+        steps_->resizeColumnToContents(c);
+        steps_->setColumnWidth(c, std::min(steps_->columnWidth(c) + 6, 170));
+    }
+    if (n > 0) info_->setCurrentIndex(0);
+
+    QString summary = qs(trace_.summary);
+    if (!trace_.output.empty()) summary += tr(" Final tape: %1").arg(qs(trace_.output));
+    if (n == 0) tape_->showInput(qlist(trace_.input), 0, tr("not started"), 0);
+    run_->load(n, trace_.verdict, summary);
+}
+
+void MachineTab::showStep(int index, int msec)
+{
+    if (index < 0)                              // the run was discarded
+    {
+        trace_ = core::Trace();
+        steps_->setRowCount(0);
+        canvas_->clearStep();
+        tape_->clear();
+        if (stack_) stack_->clear();
+        return;
+    }
+    const core::Step & s = trace_.steps[index];
+    const bool last = index + 1 == int(trace_.steps.size());
+    canvas_->showStep(s, msec, last ? &trace_.verdict : nullptr);
+    if (kind_ == Kind::TM)
+        tape_->showTape(qlist(s.tape), s.origin, s.head, qs(canvas_->machine().blank), qs(s.state), msec);
+    else tape_->showInput(qlist(trace_.input), s.consumed, qs(s.state), msec);
+    if (stack_) stack_->setStack(qlist(s.stack), qlist(trace_.steps[std::max(index - 1, 0)].stack));
+    steps_->selectRow(index);
+    steps_->scrollToItem(steps_->item(index, 0));
+}
+
+//=============================================================================
+// Documents
+//=============================================================================
+QString MachineTab::typeName() const { return QString(core::kind_name(kind_)).toLower(); }
+
+void MachineTab::newDocument()
+{
+    core::Machine m;
+    m.kind = kind_;
+    start(m, QString());
+}
+
+QJsonObject MachineTab::save() const
+{
+    QJsonObject o = storage::to_json(canvas_->machine());
+    o["input"] = run_->input();
+    return o;
+}
+
+void MachineTab::load(const QJsonObject & o)
+{
+    start(storage::from_json(kind_, o), o["input"].toString());
+}
+
+QStringList MachineTab::exampleTitles() const
+{
+    QStringList l;
+    for (const auto & ex : core::machine_examples(kind_)) l << qs(ex.title);
+    return l;
+}
+
+void MachineTab::loadExample(int i)
+{
+    const auto ex = core::machine_examples(kind_).at(i);
+    start(ex.machine, qs(ex.input));
+}

@@ -1,2 +1,87 @@
 # Automata-App
-A Qt built app allowing automata creation and manipulation
+
+A Qt app for drawing, running and converting automata. The algorithms come
+from [AT_project](https://github.com/svpaulus1/AT_project), which is included
+as a git submodule.
+
+| Tab | What you can do |
+|---|---|
+| DFA, NFA | draw and run; convert to each other and to a regex; minimize; complement |
+| PDA | draw and run with an animated stack; accept by final state or empty stack |
+| Turing machine | draw and run; the tape slides under the head as cells are rewritten |
+| Regex | syntax tree; matching step by step with derivatives; convert to an NFA or minimal DFA |
+| Grammar (CFG) | leftmost and rightmost derivations with a growing parse tree; CYK table; shift-reduce (SLR) parser; convert to a PDA |
+
+![A Turing machine in the middle of a run](docs/turing-machine.png)
+
+![Deriving an arithmetic expression from a grammar](docs/grammar.png)
+
+## Using it
+
+**Drawing**
+
+- Drag a state from the toolbar onto the canvas, or double-click the canvas.
+- Drag from the *edge* of a state to another state to connect them. Drag out
+  and back in for a self-loop, or drop on empty canvas to create the next state.
+- Drag the *middle* of a state to move it.
+- Double-click a state or label to edit it. Right-click for everything else
+  (start state, accepting, delete).
+
+**Labels**
+
+| Machine | Write | Example |
+|---|---|---|
+| DFA, NFA | symbols | `a, b` (`eps` for ε in an NFA) |
+| PDA | `read, pop -> push` | `a, X -> Y X` (the first pushed symbol becomes the top) |
+| TM | `read -> write, L or R` | `0 -> X, R` |
+
+PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
+In a PDA, `eps` works for any part; popping ε leaves the stack as it is.
+
+**Running**
+
+Type an input and press Enter. F10 and F9 step forward and back, F6 skips to
+the result. Symbols with several characters are separated by spaces, as in
+`id + id`.
+
+## Building
+
+You need CMake 3.21 or newer, a C++17 compiler and Qt 6.2 or newer (Widgets).
+
+```
+git clone --recurse-submodules https://github.com/svpaulus1/Automata-App.git
+cd Automata-App
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x.x/<compiler>
+cmake --build build --config Release
+```
+
+If you already cloned without the submodule, run `git submodule update --init`.
+
+**Visual Studio:** install Qt for MSVC with the Qt online installer, use
+*File > Open > CMake...* on `CMakeLists.txt`, and set `CMAKE_PREFIX_PATH`
+(for example `C:/Qt/6.8.0/msvc2022_64`) under *Project > CMake Settings*. The Qt
+DLLs are copied next to the executable after each build.
+
+**Ubuntu:** `sudo apt install cmake g++ qt6-base-dev libgtest-dev`, and leave out
+`CMAKE_PREFIX_PATH`.
+
+## Tests
+
+The tests use GoogleTest and run through CTest. An installed GoogleTest is used
+if there is one; otherwise CMake downloads it.
+
+```
+ctest --test-dir build -C Release --output-on-failure -j4
+```
+
+`test_core` covers the machines, runs and conversions. `test_gui` drives the
+real window with mouse, keyboard and drop events.
+
+## Layout
+
+```
+src/core    machines, runs, conversions, layout; uses AT_project, no Qt
+src/gui     the Qt Widgets app
+tests       GoogleTest tests for both
+third_party AT_project (submodule)
+```
