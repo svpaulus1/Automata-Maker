@@ -1,0 +1,84 @@
+//=============================================================================
+// bridge.h
+//
+// Everything that runs or converts a Machine by handing it to the automata
+// library (third_party/AT_project).  The results are plain data that the GUI
+// can step through.  The library's templates are only instantiated in
+// bridge.cpp, which keeps the rest of the app quick to compile.
+//=============================================================================
+#ifndef CORE_BRIDGE_H
+#define CORE_BRIDGE_H
+
+#include "model.h"
+
+namespace core
+{
+    // A move on the canvas: rules[rule] of the edge from -> to.
+    struct Fired
+    {
+        int from, to, rule;
+    };
+
+    // One instantaneous description of a computation.
+    struct Step
+    {
+        std::vector< int > active;              // ids of the current states
+        std::vector< Fired > fired;             // the moves that led here
+        std::string state;                      // the current state(s) as text
+        std::string move;                       // the move that led here, as text
+        int consumed = 0;                       // input symbols read so far
+        std::vector< std::string > stack;       // PDA, top first
+        std::vector< std::string > tape;        // TM: tape[0] is cell number origin
+        long origin = 0;
+        long head = 0;                          // TM: cell number of the head
+    };
+
+    enum class Verdict { ACCEPTED, REJECTED, UNDECIDED };
+
+    struct Trace
+    {
+        Verdict verdict = Verdict::REJECTED;
+        std::string summary;                    // one sentence for the user
+        std::vector< std::string > input;
+        std::vector< Step > steps;              // may be empty (see summary)
+        std::string output;                     // TM: the tape after halting
+    };
+
+    // Limits that keep the app responsive.
+    const std::size_t TM_MAX_STEPS   = 1000000; // decide accept/reject
+    const std::size_t TM_SHOWN_STEPS = 2000;    // steps kept for the animation
+    const std::size_t MAX_WORD       = 200;     // symbols, for a PDA or CFG
+    const std::size_t MAX_STATES     = 200;     // largest machine drawn
+
+    // Run m on the input text.  Throws std::invalid_argument if m has a fatal
+    // problem (see validate()).
+    Trace run(const Machine & m, const std::string & input);
+
+    // The library's printed form of the machine; for a DFA or NFA also the
+    // shortest accepted words.
+    std::string definition(const Machine & m);
+
+    //-------------------------------------------------------------------------
+    // Conversions.  All throw std::invalid_argument / std::runtime_error with
+    // a message for the user.  Results are laid out and ready to draw.
+    //-------------------------------------------------------------------------
+    struct Conversion
+    {
+        Machine machine;
+        std::string report;                     // what happened, e.g. new names
+    };
+
+    Conversion dfa_to_nfa(const Machine & m);
+    Conversion nfa_to_dfa(const Machine & m);       // subset construction
+    Conversion minimize(const Machine & m);
+    Conversion complement(const Machine & m);
+    Conversion complete(const Machine & m);         // make the trap state visible
+    Conversion renumber(const Machine & m);         // q0, q1, ... from the start
+    std::string fa_to_regex(const Machine & m);     // state elimination
+
+    Conversion regex_to_nfa(const std::string & regex);     // Thompson
+    Conversion regex_to_dfa(const std::string & regex);     // minimal DFA
+    Conversion grammar_to_pda(const std::string & text, bool spaced);
+}
+
+#endif

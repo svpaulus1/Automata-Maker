@@ -1,0 +1,248 @@
+#include "mainwindow.h"
+#include "canvas.h"
+#include "grammartab.h"
+#include "machinetab.h"
+#include "regextab.h"
+
+#include <QCloseEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QSaveFile>
+#include <QTabBar>
+#include <QTabWidget>
+
+using core::Kind;
+
+namespace
+{
+    const char * const FORMAT = "automata-app";
+    const char * const FILTER = "Automata (*.automaton);;All files (*)";
+}
+
+MainWindow::MainWindow()
+{
+    tabs_ = new QTabWidget;
+    tabs_->setObjectName("modes");
+    tabs_->setDocumentMode(true);
+    setCentralWidget(tabs_);
+
+    const QStringList names{tr("DFA"), tr("NFA"), tr("PDA"), tr("Turing machine")};
+    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
+    {
+        auto * tab = new MachineTab(kind);
+        machines_ << tab;
+        addTab(tab, names[int(kind)]);
+    }
+    addTab(regex_ = new RegexTab, tr("Regex"));
+    addTab(grammar_ = new GrammarTab, tr("Grammar (CFG)"));
+
+    buildMenus();
+    connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::updateTitle);
+    updateTitle();
+    resize(1280, 820);
+}
+
+MainWindow::~MainWindow()
+{
+    // Tabs still emit modifiedChanged() while they are being destroyed (the
+    // undo stacks do), when updateTitle() can no longer look at them.
+    for (int i = 0; i < tabs_->count(); ++i) tabs_->widget(i)->disconnect(this);
+}
+
+void MainWindow::addTab(DocumentTab * tab, const QString & title)
+{
+    tabs_->addTab(tab, title);
+    titles_ << title;
+    connect(tab, &DocumentTab::modifiedChanged, this, &MainWindow::updateTitle);
+    connect(tab, &DocumentTab::machineProduced, this,
+            [this](const core::Machine & m, const QString & input, const QString & report)
+    {
+        MachineTab * target = machineTab(m.kind);
+        tabs_->setCurrentWidget(target);
+        target->path.clear();                   // never save over the old file
+        target->replaceMachine(m, input, report);
+        updateTitle();
+    });
+    connect(tab, &DocumentTab::regexProduced, this, [this](const QString & regex, const QString & input)
+    {
+        tabs_->setCurrentWidget(regex_);
+        regex_->path.clear();
+        regex_->setRegex(regex, input);
+        updateTitle();
+    });
+}
+
+MachineTab * MainWindow::machineTab(Kind kind) const { return machines_[int(kind)]; }
+
+DocumentTab * MainWindow::currentTab() const { return static_cast< DocumentTab * >(tabs_->currentWidget()); }
+
+void MainWindow::updateTitle()
+{
+    for (int i = 0; i < tabs_->count(); ++i)
+    {
+        const auto * tab = static_cast< DocumentTab * >(tabs_->widget(i));
+        tabs_->setTabText(i, titles_[i] + (tab->isModified() ? " •" : ""));
+        tabs_->setTabToolTip(i, tab->path);
+    }
+    const DocumentTab * tab = currentTab();
+    setWindowTitle((tab->path.isEmpty() ? QString() : QFileInfo(tab->path).fileName() + " - ") + tr("Automata"));
+}
+
+void MainWindow::buildMenus()
+{
+    QMenu * file = menuBar()->addMenu(tr("&File"));
+    file->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::newDocument);
+    file->addAction(tr("&Open..."), QKeySequence::Open, this, &MainWindow::open);
+    file->addSeparator();
+    file->addAction(tr("&Save"), QKeySequence::Save, this, [this] { save(currentTab(), false); });
+    file->addAction(tr("Save &as..."), QKeySequence::SaveAs, this, [this] { save(currentTab(), true); });
+    file->addSeparator();
+    file->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
+
+    QMenu * edit = menuBar()->addMenu(tr("&Edit"));
+    edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { currentTab()->undo(); });
+    edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { currentTab()->redo(); });
+
+    QMenu * run = menuBar()->addMenu(tr("&Run"));
+    auto action = [&](const QString & text, const QKeySequence & key, void (RunBar::*slot)())
+    { run->addAction(text, key, this, [=] { (currentTab()->runBar()->*slot)(); }); };
+    action(tr("&Run"), QKeySequence("F5"), &RunBar::run);
+    action(tr("Step &forward"), QKeySequence("F10"), &RunBar::stepForward);
+    action(tr("Step &back"), QKeySequence("F9"), &RunBar::stepBack);
+    action(tr("Skip to the &result"), QKeySequence("F6"), &RunBar::toEnd);
+
+    QMenu * examples = menuBar()->addMenu(tr("E&xamples"));
+    for (int t = 0; t < tabs_->count(); ++t)
+    {
+        auto * tab = static_cast< DocumentTab * >(tabs_->widget(t));
+        QMenu * menu = examples->addMenu(titles_[t]);
+        const QStringList titles = tab->exampleTitles();
+        for (int i = 0; i < titles.size(); ++i)
+            menu->addAction(QString(titles[i]).replace("&", "&&"), this, [=]
+            {
+                tabs_->setCurrentWidget(tab);
+                if (!mayDiscard(tab)) return;
+                tab->path.clear();
+                tab->loadExample(i);
+                updateTitle();
+            });
+    }
+
+    QMenu * help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(tr("&How to draw a machine"), this, [this]
+    {
+        QMessageBox::information(this, tr("How to draw a machine"), tr(
+            "<p><b>Add a state:</b> drag one from the toolbar, or double-click the canvas.</p>"
+            "<p><b>Connect states:</b> drag from the edge of one state to another. Drag out and back "
+            "in for a self-loop. Drop on empty canvas to create the next state.</p>"
+            "<p><b>Move:</b> drag the middle of a state.</p>"
+            "<p><b>Rename or edit:</b> double-click a state or a label.</p>"
+            "<p><b>Start and accepting states, delete:</b> right-click.</p>"
+            "<p><b>Look around:</b> the wheel scrolls, Ctrl+wheel zooms, the middle button pans.</p>"
+            "<p><b>Run:</b> type an input and press Enter. F10 and F9 step forward and back.</p>"));
+    });
+}
+
+//-----------------------------------------------------------------------------
+// Files
+//-----------------------------------------------------------------------------
+bool MainWindow::writeFile(DocumentTab * tab, const QString & path, QString * error)
+{
+    QJsonObject o = tab->save();
+    o["format"] = FORMAT;
+    o["version"] = 1;
+    o["type"] = tab->typeName();
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit())
+    {
+        *error = f.errorString();
+        return false;
+    }
+    tab->path = path;
+    tab->setSaved();
+    updateTitle();
+    return true;
+}
+
+bool MainWindow::readFile(const QString & path, QString * error)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) { *error = f.errorString(); return false; }
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (o["format"].toString() != FORMAT) { *error = tr("This is not an automaton file."); return false; }
+    if (o["version"].toInt() > 1) { *error = tr("This file was made by a newer version."); return false; }
+    for (int i = 0; i < tabs_->count(); ++i)
+    {
+        auto * tab = static_cast< DocumentTab * >(tabs_->widget(i));
+        if (tab->typeName() != o["type"].toString()) continue;
+        tabs_->setCurrentWidget(tab);
+        if (!mayDiscard(tab)) return true;      // the user changed their mind
+        try { tab->load(o); }
+        catch (const std::exception & e) { *error = QString::fromUtf8(e.what()); return false; }
+        tab->path = path;
+        updateTitle();
+        return true;
+    }
+    *error = tr("Unknown type of automaton: %1").arg(o["type"].toString());
+    return false;
+}
+
+void MainWindow::openPath(const QString & path)
+{
+    QString error;
+    if (!readFile(path, &error))
+        QMessageBox::warning(this, tr("Cannot open file"), path + "\n\n" + error);
+}
+
+void MainWindow::open()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Open"), QString(), FILTER);
+    if (!path.isEmpty()) openPath(path);
+}
+
+bool MainWindow::save(DocumentTab * tab, bool ask_name)
+{
+    QString path = tab->path;
+    if (path.isEmpty() || ask_name)
+    {
+        path = QFileDialog::getSaveFileName(this, tr("Save"), path.isEmpty() ? tab->typeName() + ".automaton" : path,
+                                            FILTER);
+        if (path.isEmpty()) return false;
+        if (QFileInfo(path).suffix().isEmpty()) path += ".automaton";
+    }
+    QString error;
+    if (writeFile(tab, path, &error)) return true;
+    QMessageBox::warning(this, tr("Cannot save file"), path + "\n\n" + error);
+    return false;
+}
+
+void MainWindow::newDocument()
+{
+    DocumentTab * tab = currentTab();
+    if (!mayDiscard(tab)) return;
+    tab->path.clear();
+    tab->newDocument();
+    updateTitle();
+}
+
+bool MainWindow::mayDiscard(DocumentTab * tab)
+{
+    if (!tab->isModified()) return true;
+    tabs_->setCurrentWidget(tab);
+    const auto answer = QMessageBox::question(
+        this, tr("Unsaved changes"), tr("Save the changes to this %1 first?").arg(titles_[tabs_->indexOf(tab)]),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Save) return save(tab, false);
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent * e)
+{
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (!mayDiscard(static_cast< DocumentTab * >(tabs_->widget(i)))) { e->ignore(); return; }
+    e->accept();
+}
