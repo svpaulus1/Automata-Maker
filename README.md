@@ -1,7 +1,8 @@
 # Automata-App
 
 A Qt app for drawing, running and converting automata. The algorithms come
-from the header-only C++ library in [library](library/README.md).
+from [AT_project](https://github.com/svpaulus1/AT_project), which is included
+as a git submodule.
 
 | Tab | What you can do |
 |---|---|
@@ -48,11 +49,13 @@ the result. Symbols with several characters are separated by spaces, as in
 You need CMake 3.21 or newer, a C++17 compiler and Qt 6.2 or newer (Widgets).
 
 ```
-git clone https://github.com/svpaulus1/Automata-App.git
+git clone --recurse-submodules https://github.com/svpaulus1/Automata-App.git
 cd Automata-App
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x.x/<compiler>
 cmake --build build --config Release
 ```
+
+If you already cloned without the submodule, run `git submodule update --init`.
 
 **Visual Studio:** install Qt for MSVC with the Qt online installer, use
 *File > Open > CMake...* on `CMakeLists.txt`, and set `CMAKE_PREFIX_PATH`
@@ -77,8 +80,8 @@ real window with mouse, keyboard and drop events.
 ## Layout
 
 ```
-src/core    machines, runs, conversions, layout; uses the library, no Qt
+src/core    machines, runs, conversions, layout; uses AT_project, no Qt
 src/gui     the Qt Widgets app
 tests       GoogleTest tests for both
-library     the automata library, with its own manual, demo and tests
+third_party AT_project (submodule)
 ```
