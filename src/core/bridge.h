@@ -2,7 +2,7 @@
 // bridge.h
 //
 // Everything that runs or converts a Machine by handing it to the automata
-// library (library/include).  The results are plain data that the GUI
+// library (third_party/AT_project).  The results are plain data that the GUI
 // can step through.  The library's templates are only instantiated in
 // bridge.cpp, which keeps the rest of the app quick to compile.
 //=============================================================================
