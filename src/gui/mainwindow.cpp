@@ -20,7 +20,8 @@ using core::Kind;
 
 namespace
 {
-    const char * const FORMAT = "automata-app";
+    const char * const FORMAT = "automata-maker";
+    const char * const OLD_FORMAT = "automata-app";     // the app's first name
     const char * const FILTER = "Automata (*.automaton);;All files (*)";
 }
 
@@ -90,7 +91,7 @@ void MainWindow::updateTitle()
         tabs_->setTabToolTip(i, tab->path);
     }
     const DocumentTab * tab = currentTab();
-    setWindowTitle((tab->path.isEmpty() ? QString() : QFileInfo(tab->path).fileName() + " - ") + tr("Automata"));
+    setWindowTitle((tab->path.isEmpty() ? QString() : QFileInfo(tab->path).fileName() + " - ") + tr("Automata Maker"));
 }
 
 void MainWindow::buildMenus()
@@ -147,10 +148,10 @@ void MainWindow::buildMenus()
             "<p><b>Run:</b> type an input and press Enter. F10 and F9 step forward and back.</p>"));
     });
     help->addSeparator();
-    help->addAction(tr("&About Automata"), this, [this]
+    help->addAction(tr("&About Automata Maker"), this, [this]
     {
-        QMessageBox::about(this, tr("About Automata"), tr(
-            "<h3>Automata %1</h3><p>Draw, run and convert automata.</p>").arg(APP_VERSION));
+        QMessageBox::about(this, tr("About Automata Maker"), tr(
+            "<h3>Automata Maker %1</h3><p>Draw, run and convert automata.</p>").arg(APP_VERSION));
     });
     help->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
 }
@@ -181,7 +182,8 @@ bool MainWindow::readFile(const QString & path, QString * error)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { *error = f.errorString(); return false; }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-    if (o["format"].toString() != FORMAT) { *error = tr("This is not an automaton file."); return false; }
+    const QString format = o["format"].toString();
+    if (format != FORMAT && format != OLD_FORMAT) { *error = tr("This is not an automaton file."); return false; }
     if (o["version"].toInt() > 1) { *error = tr("This file was made by a newer version."); return false; }
     for (int i = 0; i < tabs_->count(); ++i)
     {

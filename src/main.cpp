@@ -6,7 +6,7 @@
 int main(int argc, char * argv[])
 {
     QApplication app(argc, argv);
-    app.setApplicationName("Automata");
+    app.setApplicationName("Automata Maker");
     theme::apply(app);
     MainWindow window;
     window.show();
