@@ -15,6 +15,7 @@
 ### Changed
 
 - The empty string ε can be typed as `~` everywhere. ε, `eps` and `epsilon` still work as before, and old files still open. `~` can no longer be a symbol of its own, except in Turing machines and as `\~` in a regular expression.
+- The tabs are ordered DFA, NFA, Regex, Grammar (CFG), PDA, Turing machine.
 - The state for the empty set is called "Null" instead of ∅.
 - Files are saved in "Automata Maker" in the documents folder, unless another default folder is chosen.
 

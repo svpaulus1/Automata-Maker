@@ -45,39 +45,6 @@ namespace
                 {"delta", "&delta;, the moves: the row is the current state, the column is the symbol that is read, and "
                           "the cell is the next state. In an NFA it is a set, and <code>{}</code> means no move."},
                 {"-&gt; &nbsp;*", "In front of a row: the start state, and an accepting state."}}},
-            {"pda", "PDA", {
-                {"", "What you type on the arrows"},
-                {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
-                                   "becomes the new top."},
-                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;."},
-                {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
-                {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
-                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
-                {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
-                {"", "Steps"},
-                {"XXZ", "The stack, top first."},
-                {"push: a, &epsilon; &rarr; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
-                {"accepts", "This branch has read all of the input and accepts."},
-                {"rejects", "This branch has read all of the input, but does not accept and cannot go on."},
-                {"stuck", "No move fits, although there is input left."},
-                {"repeats", "Every move leads to a state, position and stack that some branch already had."},
-                {"", "Definition"},
-                {"Gamma", "&Gamma;, the stack alphabet."},
-                {"Z0", "The symbol that is on the stack at the start."},
-                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
-                                                   "<code>[]</code> puts nothing back."}}},
-            {"tm", "Turing machine", {
-                {"", "What you type on the arrows"},
-                {"0 -&gt; X, R", "On a 0: write X, then move the head to the right."},
-                {"L &nbsp;R", "Move the head one cell to the left or to the right."},
-                {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
-                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
-                {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
-                {"", "Steps"},
-                {"01[1]0", "The tape. The brackets are around the cell under the head."},
-                {"", "Definition"},
-                {"Gamma", "&Gamma;, all symbols that can be on the tape."},
-                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to p, write X, move right."}}},
             {"regex", "Regular expressions", {
                 {"", "What you type"},
                 {"ab", "a, then b."},
@@ -115,7 +82,40 @@ namespace
                        "which rule that is."},
                 {"acc", "Accept."},
                 {"5 &nbsp;(under a variable)", "Go to state 5 after reducing to that variable."},
-                {"0 E 1 + 6", "The stack, top last: symbols, and the parser states between them."}}}};
+                {"0 E 1 + 6", "The stack, top last: symbols, and the parser states between them."}}},
+            {"pda", "PDA", {
+                {"", "What you type on the arrows"},
+                {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
+                                   "becomes the new top."},
+                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;."},
+                {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
+                {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
+                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
+                {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
+                {"", "Steps"},
+                {"XXZ", "The stack, top first."},
+                {"push: a, &epsilon; &rarr; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
+                {"accepts", "This branch has read all of the input and accepts."},
+                {"rejects", "This branch has read all of the input, but does not accept and cannot go on."},
+                {"stuck", "No move fits, although there is input left."},
+                {"repeats", "Every move leads to a state, position and stack that some branch already had."},
+                {"", "Definition"},
+                {"Gamma", "&Gamma;, the stack alphabet."},
+                {"Z0", "The symbol that is on the stack at the start."},
+                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
+                                                   "<code>[]</code> puts nothing back."}}},
+            {"tm", "Turing machine", {
+                {"", "What you type on the arrows"},
+                {"0 -&gt; X, R", "On a 0: write X, then move the head to the right."},
+                {"L &nbsp;R", "Move the head one cell to the left or to the right."},
+                {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
+                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
+                {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
+                {"", "Steps"},
+                {"01[1]0", "The tape. The brackets are around the cell under the head."},
+                {"", "Definition"},
+                {"Gamma", "&Gamma;, all symbols that can be on the tape."},
+                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to p, write X, move right."}}}};
         return s;
     }
 }

@@ -7,10 +7,10 @@ is included as a git submodule.
 | Tab | What you can do |
 |---|---|
 | DFA, NFA | draw and run, an NFA also one move at a time; convert to each other and to a regex; minimize; complement |
-| PDA | draw and run with an animated stack, or follow all guesses at once; see whether it is deterministic; accept by final state or empty stack |
-| Turing machine | draw and run; the tape slides under the head as cells are rewritten |
 | Regex | syntax tree; matching step by step with derivatives; convert to an NFA or minimal DFA |
 | Grammar (CFG) | leftmost and rightmost derivations with a growing parse tree; CYK table; shift-reduce (SLR) parser; convert to a PDA |
+| PDA | draw and run with an animated stack, or follow all guesses at once; see whether it is deterministic; accept by final state or empty stack |
+| Turing machine | draw and run; the tape slides under the head as cells are rewritten |
 
 ![A Turing machine in the middle of a run](docs/turing-machine.png)
 

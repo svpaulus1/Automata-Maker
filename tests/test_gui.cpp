@@ -374,6 +374,19 @@ TEST_F(Gui, ProblemsAreReportedNotThrown)
     EXPECT_EQ(window.currentTab(), window.regexTab());      // nothing converted
 }
 
+TEST_F(Gui, TabsAreInOrder)
+{
+    auto * tabs = window.findChild< QTabWidget * >("modes");
+    QStringList titles, types;
+    for (int t = 0; t < tabs->count(); ++t)
+    {
+        titles << tabs->tabText(t);
+        types << static_cast< DocumentTab * >(tabs->widget(t))->typeName();
+    }
+    EXPECT_EQ(titles.join(", ").toStdString(), "DFA, NFA, Regex, Grammar (CFG), PDA, Turing machine");
+    EXPECT_EQ(types.join(", ").toStdString(), "dfa, nfa, regex, cfg, pda, tm");
+}
+
 TEST_F(Gui, EveryExampleRuns)
 {
     auto * tabs = window.findChild< QTabWidget * >("modes");

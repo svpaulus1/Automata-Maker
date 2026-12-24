@@ -38,15 +38,14 @@ MainWindow::MainWindow()
     tabs_->setDocumentMode(true);
     setCentralWidget(tabs_);
 
-    const QStringList names{tr("DFA"), tr("NFA"), tr("PDA"), tr("Turing machine")};
-    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
-    {
-        auto * tab = new MachineTab(kind);
-        machines_ << tab;
-        addTab(tab, names[int(kind)]);
-    }
+    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM}) machines_ << new MachineTab(kind);
+    // regular languages, then context-free ones, then the rest
+    addTab(machineTab(Kind::DFA), tr("DFA"));
+    addTab(machineTab(Kind::NFA), tr("NFA"));
     addTab(regex_ = new RegexTab, tr("Regex"));
     addTab(grammar_ = new GrammarTab, tr("Grammar (CFG)"));
+    addTab(machineTab(Kind::PDA), tr("PDA"));
+    addTab(machineTab(Kind::TM), tr("Turing machine"));
 
     // Not a corner widget of the tabs: the style draws a line next to those.
     symbols_button_ = new QToolButton(tabs_);
