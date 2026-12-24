@@ -23,11 +23,11 @@ namespace
         tree.push_back(node);
         std::vector< int > kids;
         for (const auto & c : t.children) kids.push_back(flatten(c, id, tree));
-        if (!t.terminal && t.children.empty())           // A -> ε gets a leaf
+        if (!t.terminal && t.children.empty())           // A -> ~ gets a leaf
         {
             kids.push_back(int(tree.size()));
             TreeNode eps;
-            eps.label = "ε";
+            eps.label = EPSILON;
             eps.parent = id;
             tree.push_back(eps);
         }
@@ -60,7 +60,7 @@ namespace
             {
                 next.rule += " " + tree[k].label;
                 tree[k].step = int(d.steps.size());
-                if (tree[k].label != "ε") next.form.push_back(k);
+                if (tree[k].label != EPSILON) next.form.push_back(k);
             }
             next.form.insert(next.form.end(), form.begin() + at + 1, form.end());
             d.steps.push_back(next);
@@ -78,8 +78,11 @@ namespace
         switch (r.kind())
         {
             case Rx::Kind::EMPTY:   node.label = "∅"; node.inner = false; break;
-            case Rx::Kind::EPSILON: node.label = "ε"; node.inner = false; break;
-            case Rx::Kind::SYMBOL:  node.label = r.sym(); node.inner = false; break;
+            case Rx::Kind::EPSILON: node.label = EPSILON; node.inner = false; break;
+            case Rx::Kind::SYMBOL:
+                node.label = r.sym() == EPSILON ? "\\" + EPSILON : r.sym();
+                node.inner = false;
+                break;
             case Rx::Kind::STAR:    node.label = "*"; break;
             case Rx::Kind::CONCAT:  node.label = "·"; break;
             case Rx::Kind::UNION:   node.label = "|"; break;
@@ -92,10 +95,30 @@ namespace
     }
 }
 
+Str our_text(Str s)
+{
+    const Str eps = "ε";
+    for (std::size_t i = 0; (i = s.find(eps, i)) != Str::npos; i += EPSILON.size())
+        s.replace(i, eps.size(), EPSILON);
+    return s;
+}
+
 Str library_grammar(const Str & text, bool spaced)
 {
-    if (spaced) return text;
     Str out, line;
+    if (spaced)
+    {
+        // EPSILON on its own; "a~b" is a name like any other
+        const Str t = " " + text + " ", space = " \t\r\n;|";
+        for (std::size_t i = 1; i + 1 < t.size(); ++i)
+        {
+            const bool alone = (space.find(t[i - 1]) != Str::npos || t.compare(i - 1, 1, ">") == 0)
+                               && space.find(t[i + 1]) != Str::npos;
+            if (t.compare(i, 1, EPSILON) == 0 && alone) out += "ε";
+            else out += t[i];
+        }
+        return out;
+    }
     auto flush = [&]
     {
         // keep the arrow, put a space around every other character
@@ -103,7 +126,7 @@ Str library_grammar(const Str & text, bool spaced)
         {
             if (line.compare(i, 2, "->") == 0) { out += " -> "; i += 2; continue; }
             const Str c = code_points(line.substr(i, 4))[0];
-            out += c + " ";
+            out += (c == EPSILON ? "ε" : c) + " ";
             i += c.size();
         }
         out += "\n";
@@ -120,8 +143,7 @@ GrammarRun run_grammar(const Str & text, bool spaced, const Str & input)
 {
     const Cfg G = Cfg::from_string(library_grammar(text, spaced));
     GrammarRun run;
-    run.input = input == "ε" ? Word()
-                : split_symbols(input, automata_detail::sorted< Str >(G.Sigma()));
+    run.input = parse_word(input, automata_detail::sorted< Str >(G.Sigma()));
     const Word & w = run.input;
     if (w.size() > MAX_WORD)
         throw std::invalid_argument("The input is limited to " + std::to_string(MAX_WORD) + " symbols here.");
@@ -151,7 +173,7 @@ GrammarRun run_grammar(const Str & text, bool spaced, const Str & input)
         {
             run.cyk.emplace_back();
             for (const auto & cell : row)
-                run.cyk.back().push_back(cell.empty() ? "∅" : std::to_string(cell));
+                run.cyk.back().push_back(cell.empty() ? "{}" : std::to_string(cell));
         }
 
     try
@@ -164,7 +186,7 @@ GrammarRun run_grammar(const Str & text, bool spaced, const Str & input)
             const std::size_t i = line.find(" | "), j = line.rfind(" | ");
             if (i == Str::npos) run.slr_steps.push_back({"", "", line});
             else run.slr_steps.push_back({line.substr(0, i), line.substr(i + 3, j - i - 3),
-                                          line.substr(j + 3)});
+                                          our_text(line.substr(j + 3))});
         }
     }
     catch (const std::exception & e) { run.slr_error = e.what(); }
@@ -177,8 +199,29 @@ Str library_regex(const Str & text)
     bool escaped = false, bracket = false;
     for (const Str & c : code_points(text))
     {
-        const bool wrap = c.size() > 1 && c != "ε" && c != "∅" && !bracket && !escaped;
-        out += wrap ? "<" + c + ">" : c;
+        const bool plain = !bracket && !escaped;
+        if (plain && c == EPSILON) out += "ε";
+        else if (plain && c.size() > 1 && c != "ε" && c != "∅") out += "<" + c + ">";
+        else out += c;
+        if (!escaped && c == "<") bracket = true;
+        if (!escaped && c == ">") bracket = false;
+        escaped = !escaped && c == "\\";
+    }
+    try { Rx::parse(out); }
+    catch (const std::exception & e) { throw std::invalid_argument(our_text(e.what())); }
+    return out;
+}
+
+Str regex_text(const Str & library_text)
+{
+    Str out;
+    bool escaped = false, bracket = false;
+    for (const Str & c : code_points(library_text))
+    {
+        const bool plain = !bracket && !escaped;
+        if (plain && c == "ε") out += EPSILON;
+        else if (plain && c == EPSILON) out += "\\" + c;     // a symbol that looks like it
+        else out += c;
         if (!escaped && c == "<") bracket = true;
         if (!escaped && c == ">") bracket = false;
         escaped = !escaped && c == "\\";
@@ -190,14 +233,13 @@ RegexRun run_regex(const Str & text, const Str & input)
 {
     Rx r = Rx::parse(library_regex(text));
     RegexRun run;
-    run.input = input == "ε" ? Word()
-                : split_symbols(input, automata_detail::sorted< Str >(r.symbols()));
+    run.input = parse_word(input, automata_detail::sorted< Str >(r.symbols()));
     run.accepted = r(run.input);
 
     auto show = [](const Rx & x)
     {
         if (x.size() > 2000) return Str("(too long to show)");
-        return x.str();
+        return regex_text(x.str());
     };
     run.steps.push_back({0, show(r), r.nullable()});
     for (std::size_t i = 0; i < run.input.size(); ++i)
@@ -209,7 +251,7 @@ RegexRun run_regex(const Str & text, const Str & input)
 
     const RegexStep & last = run.steps.back();
     if (run.accepted)
-        run.summary = "What remains contains ε, so the word may end here.";
+        run.summary = "What remains contains the empty string, so the word may end here.";
     else if (last.rest == "∅")
         run.summary = "Nothing can start with "
                       + word_text(Word(run.input.begin(), run.input.begin() + last.consumed)) + ".";

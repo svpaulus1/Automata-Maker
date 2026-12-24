@@ -14,6 +14,7 @@ class QPlainTextEdit;
 class QTabWidget;
 class QTableWidget;
 class QTextBrowser;
+class StepTable;
 class TreeView;
 
 class GrammarTab : public DocumentTab
@@ -52,7 +53,8 @@ private:
     TreeView * tree_;
     QTabWidget * info_;
     QTextBrowser * lines_;
-    QTableWidget * cyk_, * slr_steps_;
+    QTableWidget * cyk_;
+    StepTable * slr_steps_;
     QPlainTextEdit * slr_table_;
     RunBar * run_;
     core::GrammarRun result_;

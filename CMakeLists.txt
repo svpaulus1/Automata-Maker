@@ -50,10 +50,12 @@ add_library(gui STATIC
     src/gui/canvas.cpp      src/gui/canvas.h
     src/gui/documenttab.h
     src/gui/grammartab.cpp  src/gui/grammartab.h
+    src/gui/help.cpp        src/gui/help.h
     src/gui/machinetab.cpp  src/gui/machinetab.h
     src/gui/mainwindow.cpp  src/gui/mainwindow.h
     src/gui/regextab.cpp    src/gui/regextab.h
     src/gui/runbar.cpp      src/gui/runbar.h
+    src/gui/steptable.cpp   src/gui/steptable.h
     src/gui/storage.cpp     src/gui/storage.h
     src/gui/tape.cpp        src/gui/tape.h
     src/gui/theme.cpp       src/gui/theme.h

@@ -12,7 +12,9 @@ class DocumentTab;
 class GrammarTab;
 class MachineTab;
 class QTabWidget;
+class QToolButton;
 class RegexTab;
+class SymbolHelp;
 
 class MainWindow : public QMainWindow
 {
@@ -33,8 +35,14 @@ public:
 
     void openPath(const QString & path);        // reports errors in a dialog
 
+    // Where the Save and Open dialogs start: the folder the user chose, or
+    // else "Automata Maker" in their documents.
+    static QString defaultFolder();
+    static void setDefaultFolder(const QString & folder);
+
 protected:
     void closeEvent(QCloseEvent * e) override;
+    void resizeEvent(QResizeEvent * e) override;
 
 private:
     void buildMenus();
@@ -42,6 +50,8 @@ private:
     void updateTitle();
     void newDocument();
     void open();
+    void chooseFolder();
+    void showSymbols();
     bool save(DocumentTab * tab, bool ask_name);
     bool mayDiscard(DocumentTab * tab);         // offers to save changes
 
@@ -50,6 +60,8 @@ private:
     RegexTab * regex_;
     GrammarTab * grammar_;
     QStringList titles_;
+    QToolButton * symbols_button_;
+    SymbolHelp * symbols_ = nullptr;            // made when it is first opened
 };
 
 #endif

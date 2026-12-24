@@ -16,6 +16,7 @@
 #include <QScrollBar>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <stdexcept>
@@ -51,7 +52,7 @@ class StateItem : public QGraphicsItem
 {
 public:
     enum { Type = UserType + 1 };
-    enum Look { PLAIN, ACTIVE, GOOD, BAD };
+    enum Look { PLAIN, WAITING, ACTIVE, GOOD, BAD };
 
     explicit StateItem(int id) : id(id)
     {
@@ -120,10 +121,12 @@ public:
             p->drawRoundedRect(body(), r, r);
         }
         QColor fill = theme::PAPER, line = isSelected() ? theme::PRIMARY : theme::INK;
+        if (look == WAITING) fill = theme::WAITING;
         if (look == ACTIVE) fill = theme::ACTIVE;
         if (look == GOOD) { fill = theme::GOOD_SOFT; line = theme::GOOD; }
         if (look == BAD) { fill = theme::BAD_SOFT; line = theme::BAD; }
-        p->setPen(QPen(rim_hover ? theme::PRIMARY : line, rim_hover ? 4 : 2));
+        p->setPen(QPen(rim_hover ? theme::PRIMARY : line, rim_hover ? 4 : 2,
+                       look == WAITING ? Qt::DashLine : Qt::SolidLine));
         p->setBrush(fill);
         p->drawRoundedRect(body(), r, r);
         if (accepting)
@@ -942,9 +945,9 @@ void Canvas::editEdge(int from, int to)
     switch (machine_.kind)
     {
         case Kind::DFA: hint = tr("Symbols, e.g.  a, b\nEnter saves, Esc cancels"); break;
-        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type eps for ε.\nEnter saves, Esc cancels"); break;
+        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ to read nothing.\nEnter saves, Esc cancels"); break;
         case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
-                                  "eps means ε. Shift+Enter for another move."); break;
+                                  "~ means nothing. Shift+Enter for another move."); break;
         case Kind::TM:  hint = tr("read -> write, L or R   e.g.  0 -> X, R\n"
                                   "Blank is %1. Shift+Enter for another move.")
                                    .arg(QString::fromStdString(machine_.blank)); break;
@@ -1013,15 +1016,19 @@ void Canvas::applyStep()
 {
     for (EdgeItem * e : std::as_const(edges_)) e->setToken(-1);
     for (StateItem * s : std::as_const(states_)) s->setLook(StateItem::PLAIN);
+    for (int id : step_.waiting)
+        if (StateItem * s = states_.value(id)) s->setLook(StateItem::WAITING);
     for (int id : step_.active)
     {
         StateItem * s = states_.value(id);
         if (!s) continue;
+        bool good = s->accepting || (machine_.kind == Kind::PDA && machine_.empty_stack);
+        if (!step_.branches.empty())            // several branches can be in this state
+            good = std::any_of(step_.branches.begin(), step_.branches.end(), [&](const core::Branch & b)
+                               { return b.state == id && b.end == core::Branch::ACCEPTS; });
         StateItem::Look look = StateItem::ACTIVE;
         if (has_verdict_ && verdict_ == core::Verdict::REJECTED) look = StateItem::BAD;
-        if (has_verdict_ && verdict_ == core::Verdict::ACCEPTED)
-            look = s->accepting || (machine_.kind == Kind::PDA && machine_.empty_stack) ? StateItem::GOOD
-                                                                                      : StateItem::ACTIVE;
+        if (has_verdict_ && verdict_ == core::Verdict::ACCEPTED && good) look = StateItem::GOOD;
         s->setLook(look);
     }
 }

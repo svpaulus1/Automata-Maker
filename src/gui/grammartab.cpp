@@ -1,5 +1,6 @@
 #include "grammartab.h"
 #include "examples.h"
+#include "steptable.h"
 #include "theme.h"
 #include "treeview.h"
 
@@ -21,14 +22,6 @@
 namespace
 {
     QString qs(const std::string & s) { return QString::fromStdString(s); }
-
-    QTableWidget * plain_table()
-    {
-        auto * t = new QTableWidget;
-        t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        t->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        return t;
-    }
 }
 
 GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
@@ -37,13 +30,13 @@ GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
     text_ = new QPlainTextEdit;
     text_->setObjectName("grammar");
     text_->setFont(theme::mono(12));
-    text_->setPlaceholderText(tr("S -> aSb | ε"));
+    text_->setPlaceholderText(tr("S -> aSb | ~"));
     spaced_ = new QCheckBox(tr("Symbols are separated by spaces"));
     spaced_->setToolTip(tr("On:  E -> E + id  has the terminals + and id.\n"
                            "Off: every character is a symbol, as in  S -> aSb"));
-    auto * help = new QLabel(tr("One rule per line. | separates alternatives, ε is the empty string. "
+    auto * help = new QLabel(tr("One rule per line. | separates alternatives, ~ is the empty string. "
                                 "The first rule's variable is the start variable; anything that is "
-                                "never on the left of -> is a terminal."));
+                                "never on the left of -> is a terminal. Press F1 for more."));
     help->setObjectName("hint");
     help->setWordWrap(true);
     auto * to_pda = new QPushButton(tr("To PDA"));
@@ -80,7 +73,9 @@ GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
     derivation_box->addWidget(order_, 0, Qt::AlignLeft);
     derivation_box->addWidget(lines_, 1);
 
-    cyk_ = plain_table();
+    cyk_ = new QTableWidget;
+    cyk_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    cyk_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     cyk_->setToolTip(tr("Row k, column i: the variables that derive the k symbols starting at position i.\n"
                         "The word is generated if the start variable is in the last row."));
 
@@ -88,11 +83,7 @@ GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
     slr_table_->setReadOnly(true);
     slr_table_->setFont(theme::mono());
     slr_table_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    slr_steps_ = plain_table();
-    slr_steps_->setColumnCount(3);
-    slr_steps_->setHorizontalHeaderLabels({tr("Stack"), tr("Unread"), tr("Action")});
-    slr_steps_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    slr_steps_->horizontalHeader()->setStretchLastSection(true);
+    slr_steps_ = new StepTable({tr("Stack"), tr("Unread"), tr("Action")});
     auto * slr = new QSplitter(Qt::Vertical);
     slr->addWidget(slr_table_);
     slr->addWidget(slr_steps_);
@@ -176,7 +167,7 @@ void GrammarTab::compute()
         {
             auto * item = new QTableWidgetItem(c < n - i ? qs(result_.cyk[i][c]) : QString());
             if (c >= n - i) item->setBackground(theme::PANEL);
-            if (item->text() == "∅") item->setForeground(theme::FAINT);
+            if (item->text() == "{}") item->setForeground(theme::FAINT);
             if (i == n - 1 && c == 0) item->setBackground(result_.accepted ? theme::GOOD_SOFT : theme::BAD_SOFT);
             cyk_->setItem(i, c, item);
         }
@@ -186,14 +177,9 @@ void GrammarTab::compute()
     if (n <= 40) cyk_->resizeColumnsToContents();
 
     slr_table_->setPlainText(result_.slr_error.empty() ? qs(result_.slr_table) : qs(result_.slr_error));
-    slr_steps_->setRowCount(int(result_.slr_steps.size()));
-    for (int i = 0; i < slr_steps_->rowCount(); ++i)
-    {
-        const core::ShiftReduceStep & s = result_.slr_steps[i];
-        slr_steps_->setItem(i, 0, new QTableWidgetItem(qs(s.stack)));
-        slr_steps_->setItem(i, 1, new QTableWidgetItem(qs(s.input)));
-        slr_steps_->setItem(i, 2, new QTableWidgetItem(qs(s.action)));
-    }
+    QList< QStringList > steps;
+    for (const core::ShiftReduceStep & s : result_.slr_steps) steps << QStringList{qs(s.stack), qs(s.input), qs(s.action)};
+    slr_steps_->setRows(steps);
     loadDerivation();
 }
 
@@ -221,7 +207,7 @@ QString GrammarTab::formHtml(const core::Derivation & d, int step) const
             t = QString("<span style='background:%1'>%2</span>").arg(theme::ACTIVE.name(), t);
         html += (wide && !html.isEmpty() ? " " : "") + t;
     }
-    return html.isEmpty() ? "ε" : html;
+    return html.isEmpty() ? qs(core::EPSILON) : html;
 }
 
 void GrammarTab::showStep(int index, int)
@@ -234,7 +220,7 @@ void GrammarTab::showStep(int index, int)
         cyk_->setRowCount(0);
         cyk_->setColumnCount(0);
         slr_table_->clear();
-        slr_steps_->setRowCount(0);
+        slr_steps_->clear();
         return;
     }
     const core::Derivation & d = derivation();

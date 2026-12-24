@@ -1,8 +1,12 @@
 #include "tape.h"
 #include "theme.h"
 
+#include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +23,38 @@ namespace
             f.setPointSizeF(f.pointSizeF() - 0.5);
         p.setFont(f);
         p.drawText(r, Qt::AlignCenter, s);
+    }
+
+    // A stack that stands on the bottom of area.
+    void draw_stack(QPainter & p, const QRectF & area, const QStringList & stack, int fresh)
+    {
+        const QFont font = p.font();
+        const int h = 32, room = std::max(1, int(area.height() - 38) / h);
+        const int n = int(stack.size()), visible = std::min(n, room);
+        const qreal x = area.left(), w = area.width(), floor_y = area.bottom();
+        p.setPen(QPen(theme::INK, 2));
+        p.drawLine(QPointF(x + 14, floor_y), QPointF(x + w - 14, floor_y));
+        if (n == 0)
+        {
+            p.setPen(theme::MUTED);
+            p.drawText(QRectF(x, floor_y - 26, w, 20), Qt::AlignCenter, QObject::tr("empty"));
+            return;
+        }
+        const bool more = visible < n;
+        const qreal y0 = floor_y - visible * h - (more ? 18 : 0);
+        for (int i = 0; i < visible; ++i)
+        {
+            const QRectF r(x + 18, y0 + i * h, w - 36, h);
+            p.setPen(QPen(theme::BORDER, 1));
+            p.setBrush(i == 0 ? theme::ACTIVE : i < fresh ? theme::PRIMARY_SOFT : theme::PAPER);
+            p.drawRect(r);
+            p.setPen(theme::INK);
+            draw_text(p, r, stack[i], 12);
+        }
+        p.setFont(font);
+        p.setPen(theme::MUTED);
+        p.drawText(QRectF(x, y0 - 20, w, 18), Qt::AlignCenter, QObject::tr("top"));
+        if (more) p.drawText(QRectF(x, floor_y - 19, w, 18), Qt::AlignCenter, QObject::tr("%1 more").arg(n - visible));
     }
 }
 
@@ -55,10 +91,18 @@ void TapeWidget::showInput(const QStringList & symbols, int consumed, const QStr
 {
     machine_ = false;
     has_written_ = false;
+    heads_.clear();
     cells_ = symbols;
     origin_ = 0;
     state_ = state;
     moveHead(consumed, msec);
+}
+
+void TapeWidget::showHeads(const QStringList & symbols, const QMap< int, int > & branches, int msec)
+{
+    // the head that is furthest along is the one that is kept in view
+    showInput(symbols, branches.isEmpty() ? 0 : branches.lastKey(), tr("start"), msec);
+    heads_ = branches;
 }
 
 void TapeWidget::showTape(const QStringList & cells, long origin, long head, const QString & blank,
@@ -69,6 +113,7 @@ void TapeWidget::showTape(const QStringList & cells, long origin, long head, con
     const QString before = cell(head_);
     const long at = head_;
     machine_ = true;
+    heads_.clear();
     cells_ = cells;
     origin_ = origin;
     blank_ = blank;
@@ -81,6 +126,7 @@ void TapeWidget::showTape(const QStringList & cells, long origin, long head, con
 void TapeWidget::clear()
 {
     slide_.stop();
+    heads_.clear();
     cells_.clear();
     state_.clear();
     machine_ = false;
@@ -115,7 +161,7 @@ void TapeWidget::paintEvent(QPaintEvent *)
     {
         p.setPen(theme::MUTED);
         p.drawText(QRectF(state_.isEmpty() ? 16 : 16 + CELL + 14, TOP, width(), CELL), Qt::AlignLeft | Qt::AlignVCenter,
-                   state_.isEmpty() ? tr("The input appears here when you run it.") : tr("The input is ε."));
+                   state_.isEmpty() ? tr("The input appears here when you run it.") : tr("The input is empty (~)."));
         if (state_.isEmpty()) return;
     }
 
@@ -125,7 +171,8 @@ void TapeWidget::paintEvent(QPaintEvent *)
         const QString s = cell(i);
         if (s.isNull()) continue;
         const QRectF r(left + i * CELL, TOP, CELL, CELL);
-        const bool current = i == head_, read = !machine_ && i < head_;
+        const bool current = heads_.isEmpty() ? i == head_ : heads_.contains(int(i));
+        const bool read = !machine_ && i < (heads_.isEmpty() ? head_ : heads_.firstKey());
         QColor fill = theme::PAPER;
         if (read) fill = theme::PANEL;
         if (machine_ && has_written_ && i == written_) fill = theme::PRIMARY_SOFT;
@@ -138,27 +185,36 @@ void TapeWidget::paintEvent(QPaintEvent *)
         draw_text(p, r, s, 13);
     }
 
-    // the head, with the current state on it
-    const qreal x = left + (shown_ + 0.5) * CELL, y = TOP + CELL + 4;
+    // a head with some text on it
     QFont f = font();
     f.setBold(true);
     p.setFont(f);
-    const QString s = state_.isEmpty() ? tr("start") : state_;
-    const qreal w = std::min(QFontMetricsF(f).horizontalAdvance(s) + 20, width() - 8.0);
-    QRectF tag(x - w / 2, y + 9, w, 24);
-    tag.moveLeft(std::clamp(tag.left(), 4.0, std::max(4.0, width() - w - 4)));
-    QPainterPath head;
-    head.moveTo(x, y);
-    head.lineTo(x - 9, y + 10);
-    head.lineTo(x + 9, y + 10);
-    head.closeSubpath();
-    p.setPen(Qt::NoPen);
-    p.setBrush(theme::INK);
-    p.drawPath(head);
-    p.drawRoundedRect(tag, 6, 6);
-    p.setPen(theme::PAPER);
-    p.drawText(tag.adjusted(8, 0, -8, 0), Qt::AlignCenter,
-               QFontMetricsF(f).elidedText(s, Qt::ElideRight, w - 16));
+    auto draw_head = [&](qreal at, const QString & text, qreal pad)
+    {
+        const qreal x = left + (at + 0.5) * CELL, y = TOP + CELL + 4;
+        const qreal w = std::min(QFontMetricsF(f).horizontalAdvance(text) + 2 * pad + 4, width() - 8.0);
+        QRectF tag(x - w / 2, y + 9, w, 24);
+        tag.moveLeft(std::clamp(tag.left(), 4.0, std::max(4.0, width() - w - 4)));
+        QPainterPath head;
+        head.moveTo(x, y);
+        head.lineTo(x - 9, y + 10);
+        head.lineTo(x + 9, y + 10);
+        head.closeSubpath();
+        p.setPen(Qt::NoPen);
+        p.setBrush(theme::INK);
+        p.drawPath(head);
+        p.drawRoundedRect(tag, 6, 6);
+        p.setPen(theme::PAPER);
+        p.drawText(tag.adjusted(pad, 0, -pad, 0), Qt::AlignCenter,
+                   QFontMetricsF(f).elidedText(text, Qt::ElideRight, w - 2 * pad));
+    };
+    if (heads_.isEmpty()) { draw_head(shown_, state_.isEmpty() ? tr("start") : state_, 8); return; }
+    for (auto it = heads_.begin(); it != heads_.end(); ++it)    // neighbours must not overlap
+        draw_head(it.key(), it.value() < 100 ? QString::number(it.value()) : tr("99+"), it.value() < 10 ? 8 : 4);
+    p.setFont(font());
+    p.setPen(theme::MUTED);
+    p.drawText(QRectF(left + (cells_.size() + 1) * CELL + 8, TOP + CELL + 13, width(), 24),
+               Qt::AlignLeft | Qt::AlignVCenter, tr("branches at each position"));
 }
 
 //=============================================================================
@@ -193,31 +249,103 @@ void StackWidget::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(theme::MUTED);
     p.drawText(QRectF(0, 8, width(), 20), Qt::AlignCenter, tr("Stack"));
-    if (!shown_) return;
+    if (shown_) draw_stack(p, QRectF(0, 20, width(), height() - 32), stack_, fresh_);
+}
 
-    const int h = 32, floor_y = height() - 12, room = std::max(1, (floor_y - 58) / h);
-    const int n = int(stack_.size()), visible = std::min(n, room);
-    p.setPen(QPen(theme::INK, 2));
-    p.drawLine(14, floor_y, width() - 14, floor_y);
-    if (n == 0)
+//=============================================================================
+// BranchWidget
+//=============================================================================
+namespace
+{
+    const int COLUMN = 92, MAX_COLUMNS = 60;
+}
+
+class BranchWidget::Columns : public QWidget
+{
+public:
+    explicit Columns(const QList< BranchView > & branches) : branches_(branches) {}
+
+    void refresh()
     {
-        p.setPen(theme::MUTED);
-        p.drawText(QRectF(0, floor_y - 26, width(), 20), Qt::AlignCenter, tr("empty"));
-        return;
+        const int n = int(branches_.size());
+        setFixedWidth(std::max(1, std::min(n, MAX_COLUMNS) * COLUMN + (n > MAX_COLUMNS ? 2 * COLUMN : 0)));
+        update();
     }
-    const bool more = visible < n;
-    const int y0 = floor_y - visible * h - (more ? 18 : 0);
-    for (int i = 0; i < visible; ++i)
+
+protected:
+    void paintEvent(QPaintEvent *) override
     {
-        const QRectF r(18, y0 + i * h, width() - 36, h);
-        p.setPen(QPen(theme::BORDER, 1));
-        p.setBrush(i == 0 ? theme::ACTIVE : i < fresh_ ? theme::PRIMARY_SOFT : theme::PAPER);
-        p.drawRect(r);
-        p.setPen(theme::INK);
-        draw_text(p, r, stack_[i], 12);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QFont plain = font();
+        QFont bold = plain;
+        bold.setBold(true);
+        const int n = std::min(int(branches_.size()), MAX_COLUMNS);
+        auto line = [&](int x, int y, const QString & s, const QColor & c, const QFont & f)
+        {
+            p.setFont(f);
+            p.setPen(c);
+            p.drawText(QRectF(x + 4, y, COLUMN - 8, 20), Qt::AlignCenter,
+                       QFontMetricsF(f).elidedText(s, Qt::ElideRight, COLUMN - 10));
+        };
+        for (int i = 0; i < n; ++i)
+        {
+            const BranchView & b = branches_[i];
+            const int x = i * COLUMN;
+            if (i > 0)
+            {
+                p.setPen(QPen(theme::BORDER, 1));
+                p.drawLine(x, 6, x, height() - 6);
+            }
+            p.setPen(Qt::NoPen);
+            p.setBrush(b.accepts ? theme::GOOD_SOFT : b.end.isEmpty() ? theme::ACTIVE : theme::BORDER);
+            p.drawRoundedRect(QRectF(x + 8, 4, COLUMN - 16, 24), 6, 6);
+            line(x, 6, b.state, theme::INK, bold);
+            line(x, 30, b.unread, theme::MUTED, plain);
+            line(x, 48, b.end, b.accepts ? theme::GOOD : theme::BAD, bold);
+            p.setFont(plain);
+            draw_stack(p, QRectF(x, 66, COLUMN, height() - 76), b.stack, 0);
+        }
+        if (branches_.size() > n)
+        {
+            p.setFont(plain);
+            p.setPen(theme::MUTED);
+            p.drawText(QRectF(n * COLUMN + 10, 4, 2 * COLUMN - 20, 80), Qt::AlignLeft | Qt::TextWordWrap,
+                       tr("%1 more branches are listed under Steps.").arg(branches_.size() - n));
+        }
     }
-    p.setFont(font());
-    p.setPen(theme::MUTED);
-    p.drawText(QRectF(0, y0 - 20, width(), 18), Qt::AlignCenter, tr("top"));
-    if (more) p.drawText(QRectF(0, floor_y - 19, width(), 18), Qt::AlignCenter, tr("%1 more").arg(n - visible));
+
+private:
+    const QList< BranchView > & branches_;
+};
+
+BranchWidget::BranchWidget(QWidget * parent) : QWidget(parent)
+{
+    setFixedWidth(3 * COLUMN + 14);
+    title_ = new QLabel;
+    title_->setObjectName("heading");
+    title_->setAlignment(Qt::AlignCenter);
+    columns_ = new Columns(branches_);
+    scroll_ = new QScrollArea;
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setWidgetResizable(true);
+    scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll_->setWidget(columns_);
+    auto * box = new QVBoxLayout(this);
+    box->setContentsMargins(6, 8, 6, 4);
+    box->setSpacing(4);
+    box->addWidget(title_);
+    box->addWidget(scroll_, 1);
+    clear();
+}
+
+void BranchWidget::setBranches(const QList< BranchView > & branches)
+{
+    branches_ = branches;
+    title_->setText(branches.isEmpty() ? tr("Guesses")
+                    : branches.size() == 1 ? tr("1 branch") : tr("%1 branches").arg(branches.size()));
+    columns_->refresh();
+    int show = 0;                               // the one that accepts, if any
+    for (int i = 0; i < std::min(int(branches.size()), MAX_COLUMNS); ++i) if (branches[i].accepts) show = i;
+    scroll_->horizontalScrollBar()->setValue(show > 2 ? (show - 1) * COLUMN : 0);
 }

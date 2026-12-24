@@ -6,13 +6,15 @@ is included as a git submodule.
 
 | Tab | What you can do |
 |---|---|
-| DFA, NFA | draw and run; convert to each other and to a regex; minimize; complement |
-| PDA | draw and run with an animated stack; accept by final state or empty stack |
+| DFA, NFA | draw and run, an NFA also one move at a time; convert to each other and to a regex; minimize; complement |
+| PDA | draw and run with an animated stack, or follow all guesses at once; see whether it is deterministic; accept by final state or empty stack |
 | Turing machine | draw and run; the tape slides under the head as cells are rewritten |
 | Regex | syntax tree; matching step by step with derivatives; convert to an NFA or minimal DFA |
 | Grammar (CFG) | leftmost and rightmost derivations with a growing parse tree; CYK table; shift-reduce (SLR) parser; convert to a PDA |
 
 ![A Turing machine in the middle of a run](docs/turing-machine.png)
+
+![Following all guesses of a PDA for even-length palindromes](docs/pda-guesses.png)
 
 ![Deriving an arithmetic expression from a grammar](docs/grammar.png)
 
@@ -31,18 +33,27 @@ is included as a git submodule.
 
 | Machine | Write | Example |
 |---|---|---|
-| DFA, NFA | symbols | `a, b` (`eps` for ε in an NFA) |
+| DFA, NFA | symbols | `a, b` (`~` in an NFA: read nothing) |
 | PDA | `read, pop -> push` | `a, X -> Y X` (the first pushed symbol becomes the top) |
 | TM | `read -> write, L or R` | `0 -> X, R` |
 
 PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
-In a PDA, `eps` works for any part; popping ε leaves the stack as it is.
+
+`~` is the empty string, which textbooks write as ε. In a PDA it works for any
+part of a move; popping `~` leaves the stack as it is. Regular expressions and
+grammars use it too. F1 explains this and all other symbols.
 
 **Running**
 
 Type an input and press Enter. F10 and F9 step forward and back, F6 skips to
 the result. Symbols with several characters are separated by spaces, as in
-`id + id`.
+`id + id`. The box below the steps shows the current step in full; click a row to
+go to that step.
+
+**Files**
+
+Machines are saved in *Automata Maker* in your documents folder. *File > Default
+folder* changes that.
 
 ## Download
 

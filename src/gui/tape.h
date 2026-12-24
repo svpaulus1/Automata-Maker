@@ -5,10 +5,13 @@
 //              a Turing machine.  A Turing machine's head stays in the middle
 //              and the tape slides underneath it.
 // StackWidget  the stack of a PDA, top first
+// BranchWidget the state, unread input and stack of every branch of a PDA
 //=============================================================================
 #ifndef GUI_TAPE_H
 #define GUI_TAPE_H
 
+#include <QList>
+#include <QMap>
 #include <QStringList>
 #include <QVariantAnimation>
 #include <QWidget>
@@ -21,6 +24,8 @@ public:
     explicit TapeWidget(QWidget * parent = nullptr);
 
     void showInput(const QStringList & symbols, int consumed, const QString & state, int msec);
+    // Several heads: how many branches are at each position.
+    void showHeads(const QStringList & symbols, const QMap< int, int > & branches, int msec);
     void showTape(const QStringList & cells, long origin, long head, const QString & blank,
                   const QString & state, int msec);
     void clear();
@@ -41,6 +46,7 @@ private:
     long written_ = -1;                         // cell changed by the last move
     bool has_written_ = false;
     QString blank_, state_;
+    QMap< int, int > heads_;                    // empty if there is only head_
     qreal shown_ = 0;                           // head position while sliding
     QVariantAnimation slide_;
 };
@@ -65,6 +71,32 @@ private:
     QStringList stack_;
     int fresh_ = 0;                             // cells pushed by the last move
     bool shown_ = false;
+};
+
+struct BranchView
+{
+    QString state, unread, end;                 // end: empty if the branch goes on
+    QStringList stack;                          // top first
+    bool accepts = false;
+};
+
+class BranchWidget : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit BranchWidget(QWidget * parent = nullptr);
+    void setBranches(const QList< BranchView > & branches);
+    void clear() { setBranches({}); }
+    int count() const { return int(branches_.size()); }
+
+private:
+    class Columns;
+
+    QList< BranchView > branches_;
+    class QLabel * title_;
+    class QScrollArea * scroll_;
+    Columns * columns_;
 };
 
 #endif

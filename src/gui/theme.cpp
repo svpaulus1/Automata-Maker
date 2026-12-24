@@ -83,6 +83,7 @@ void apply(QApplication & app)
         #modes > QTabBar::tab { padding: 10px 20px; font-weight: 600; }
         QPushButton, QToolButton { padding: 5px 10px; border: 1px solid #d3d9e0; border-radius: 6px;
                                    background: #ffffff; }
+        QToolButton#symbols { padding: 3px 10px; }
         QPushButton:hover, QToolButton:hover { border-color: #1f6f8b; }
         QPushButton:pressed, QToolButton:pressed, QToolButton:checked
             { background: #d9ebf1; border-color: #1f6f8b; }
@@ -99,6 +100,8 @@ void apply(QApplication & app)
                                border-bottom: 1px solid #d3d9e0; padding: 5px 7px; }
         QTableWidget::item { border: none; padding: 0 5px; }
         QTableWidget::item:selected { background: #d9ebf1; color: #1c2733; }
+        QPlainTextEdit#detail { background: #f3f5f8; }
+        QToolTip { color: #ffffff; background: #1c2733; border: 1px solid #1c2733; padding: 3px; }
         QSplitter::handle { background: transparent; }
         QLabel#heading { color: #667483; font-weight: 600; }
         QLabel#hint { color: #667483; }

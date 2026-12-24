@@ -12,6 +12,8 @@
 #include <cmath>
 #include <random>
 #include <regex>
+#include <set>
+#include <tuple>
 
 using namespace core;
 
@@ -62,13 +64,13 @@ TEST(Model, RulesParseAndPrint)
     EXPECT_ANY_THROW(parse_rules(m, "ε"));
     EXPECT_ANY_THROW(parse_rules(m, "  "));
     m.kind = Kind::NFA;
-    EXPECT_EQ(rules_text(m.kind, parse_rules(m, "a eps")), "a, ε");
+    EXPECT_EQ(rules_text(m.kind, parse_rules(m, "a eps")), "a, ~");
     EXPECT_EQ(parse_rules(m, "").at(0).read, "");
 
     m.kind = Kind::PDA;
     m.bottom = "Z0";
     EXPECT_EQ(rules_text(m.kind, parse_rules(m, "0, Z0 -> XZ0 ; 1,X/ε\neps, X → Y, X")),
-             "0, Z0 → X Z0\n1, X → ε\nε, X → YX");
+             "0, Z0 → X Z0\n1, X → ~\n~, X → YX");
     EXPECT_ANY_THROW(parse_rules(m, "0 -> X"));
     EXPECT_ANY_THROW(parse_rules(m, "0, -> X"));
     EXPECT_ANY_THROW(parse_rules(m, "nonsense"));
@@ -177,8 +179,8 @@ TEST(Run, FiniteAutomatonTraces)
     t = run(n, "ab");
     EXPECT_EQ(t.steps[0].state, "{a*, b*, s}");
     EXPECT_EQ(t.steps[0].fired.size(), std::size_t(2));      // the ε-moves
-    EXPECT_EQ(t.steps.back().state, "∅");
-    EXPECT_TRUE(definition(n).find("ε, a, b, aa, bb") != std::string::npos);
+    EXPECT_EQ(t.steps.back().state, "Null");
+    EXPECT_TRUE(definition(n).find("~, a, b, aa, bb") != std::string::npos);
 }
 
 TEST(Convert, PreservesLanguage)
@@ -247,7 +249,7 @@ TEST(Run, PushdownAutomata)
     }
     const Trace t = run(machine_examples(Kind::PDA)[0].machine, "0011");
     EXPECT_EQ(join(t.steps[2].stack, ""), "XXZ");
-    EXPECT_EQ(t.steps[3].move, "1, X → ε");
+    EXPECT_EQ(t.steps[3].move, "1, X → ~");
     EXPECT_EQ(run(machine_examples(Kind::PDA)[0].machine, "0010").steps.back().consumed, 3);
 
     // pushes forever on ε; must still decide
@@ -314,7 +316,7 @@ TEST(Grammar, DerivationsAndParsers)
     EXPECT_EQ(form(g.leftmost, 1), "aSb");
     EXPECT_EQ(form(g.leftmost, 2), "aaSbb");
     EXPECT_EQ(form(g.leftmost, 3), "aabb");
-    EXPECT_EQ(g.leftmost.steps[3].rule, "S → ε");
+    EXPECT_EQ(g.leftmost.steps[3].rule, "S → ~");
     EXPECT_EQ(g.cyk.size(), std::size_t(4));
     EXPECT_EQ(g.cyk[3][0], "{S}");
 
@@ -380,4 +382,322 @@ TEST(Layout, StatesDoNotOverlap)
                           || std::abs(a.x - b.x) >= (state_width(a.name) + state_width(b.name)) / 2 + 40);
                 }
     }
+}
+
+//-----------------------------------------------------------------------------
+// The empty string, written ~
+//-----------------------------------------------------------------------------
+TEST(EmptyString, CanBeTypedInSeveralWays)
+{
+    Machine m;
+    m.kind = Kind::NFA;
+    for (const char * text : {"~", "ε", "eps", "epsilon", ""}) EXPECT_EQ(parse_rules(m, text).at(0).read, "") << text;
+    EXPECT_EQ(rules_text(m.kind, parse_rules(m, "a, ε")), "a, ~");
+    m.kind = Kind::PDA;
+    for (const char * text : {"~, ~ -> ~", "ε, ε → ε", "eps, epsilon / eps"})
+        EXPECT_EQ(rules_text(m.kind, parse_rules(m, text)), "~, ~ → ~") << text;
+
+    for (const char * text : {"", "  ", "~", "ε"}) EXPECT_TRUE(parse_word(text, {"a"}).empty()) << text;
+    EXPECT_EQ(parse_word("~", {"~"}).size(), 1u);           // a Turing machine may use it as a symbol
+    EXPECT_EQ(parse_word("a~", {"a"}).size(), 2u);
+}
+
+TEST(EmptyString, InGrammarsAndRegexes)
+{
+    for (const char * text : {"S -> aSb | ~", "S -> aSb | ε", "S -> aSb |"})
+    {
+        const GrammarRun g = run_grammar(text, false, "aabb");
+        EXPECT_TRUE(g.accepted) << text;
+        EXPECT_EQ(g.leftmost.steps.back().rule, "S → ~");
+        EXPECT_EQ(g.slr_steps.at(2).action, "reduce S -> ~");
+        EXPECT_TRUE(run_grammar(text, false, "~").accepted);
+        EXPECT_TRUE(run_grammar(text, false, "").accepted);
+    }
+    EXPECT_TRUE(run_grammar("S -> a S b | ~", true, "a a b b").accepted);
+    EXPECT_TRUE(run_grammar("S -> a S b|~;", true, "a a b b").accepted);
+    EXPECT_TRUE(run_grammar("S ->~", true, "").accepted);
+    EXPECT_TRUE(run_grammar("S -> x~y", true, "x~y").accepted);         // part of a name
+
+    for (const char * text : {"(a|~)b", "(a|ε)b", "(a|())b"})
+    {
+        EXPECT_TRUE(run_regex(text, "b").accepted) << text;
+        EXPECT_TRUE(run_regex(text, "ab").accepted) << text;
+        EXPECT_FALSE(run_regex(text, "a").accepted) << text;
+        EXPECT_EQ(run_regex(text, "b").steps[0].rest, "(~|a)b") << text;
+    }
+    EXPECT_FALSE(run_regex("\\~", "").accepted);                         // the character itself
+    EXPECT_TRUE(run_regex("\\~", "~").accepted);
+    EXPECT_TRUE(run_regex("<a~b>", "a~b").accepted);
+
+    // what is shown can be typed back in
+    for (const char * text : {"~|a|\\~", "(\\~|<a~b>|b)*", "\\\\|~"})
+    {
+        const std::string shown = run_regex(text, "").steps[0].rest;
+        EXPECT_EQ(run_regex(shown, "").steps[0].rest, shown);
+        for (const char * w : {"", "~", "a", "a~b", "\\"})
+            EXPECT_EQ(run_regex(text, w).accepted, run_regex(shown, w).accepted) << text << " on " << w;
+    }
+    try { run_regex("(a|~", ""); FAIL(); }
+    catch (const std::exception & e) { EXPECT_TRUE(std::string(e.what()).find("(a|~") != std::string::npos) << e.what(); }
+}
+
+// Nothing the app shows contains a symbol that is hard to type.
+TEST(EmptyString, IsNeverShownAsEpsilon)
+{
+    std::string all;
+    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
+        for (const MachineExample & ex : machine_examples(kind))
+        {
+            all += ex.title + definition(ex.machine);
+            for (View view : {View::NORMAL, View::SINGLE_MOVES, View::ALL_BRANCHES})
+                for (const std::string & input : {ex.input, std::string()})
+                {
+                    const Trace t = run(ex.machine, input, view);
+                    all += t.summary + t.output;
+                    for (const Step & s : t.steps) all += s.state + s.move;
+                }
+        }
+    for (const TextExample & ex : grammar_examples())
+    {
+        const GrammarRun g = run_grammar(ex.text, ex.spaced, ex.input);
+        all += ex.text + g.summary + g.slr_table + g.slr_error + grammar_to_pda(ex.text, ex.spaced).report;
+        for (const ShiftReduceStep & s : g.slr_steps) all += s.stack + s.input + s.action;
+        for (const DerivationStep & s : g.leftmost.steps) all += s.rule;
+    }
+    for (const MachineExample & ex : machine_examples(Kind::NFA)) all += fa_to_regex(ex.machine);
+    EXPECT_EQ(all.find("ε"), std::string::npos);
+    EXPECT_NE(all.find("~"), std::string::npos);
+    const std::string def = definition(machine_examples(Kind::NFA)[1].machine);
+    EXPECT_NE(def.find("a     b     ~\n"), std::string::npos) << def;
+
+    // a state whose name contains "eps" keeps it
+    Machine m;
+    m.kind = Kind::NFA;
+    m.add_state(0, 0, true, "steps");
+    m.edges.push_back({m.start, m.start, parse_rules(m, "a, ~")});
+    EXPECT_NE(definition(m).find("steps"), std::string::npos);
+}
+
+//-----------------------------------------------------------------------------
+// Other ways to look at a nondeterministic machine
+//-----------------------------------------------------------------------------
+TEST(View, SingleMovesAddUpToTheWholeSteps)
+{
+    std::mt19937 rng(11);
+    for (int round = 0; round < 60; ++round)
+    {
+        const Machine m = random_machine(rng, Kind::NFA);
+        for (const std::string w : {"", "a", "ab", "abba", "bbab"})
+        {
+            const Trace whole = run(m, w), single = run(m, w, View::SINGLE_MOVES);
+            check_trace(m, single);
+            EXPECT_TRUE(single.verdict == whole.verdict);
+            EXPECT_EQ(single.summary, whole.summary);
+            std::size_t k = 0;
+            for (std::size_t i = 0; i < whole.steps.size(); ++i)
+            {
+                // collect single steps until all moves of the whole step are there
+                const Step & s = whole.steps[i];
+                typedef std::tuple< int, int, int > F;
+                std::multiset< F > want, got;
+                for (const Fired & f : s.fired) want.insert(F(f.from, f.to, f.rule));
+                for (;; ++k)
+                {
+                    ASSERT_LT(k, single.steps.size());
+                    ASSERT_LE(single.steps[k].fired.size(), 1u);
+                    for (const Fired & f : single.steps[k].fired) got.insert(F(f.from, f.to, f.rule));
+                    if (single.steps[k].waiting.empty() && single.steps[k].consumed == s.consumed
+                        && got == want) break;
+                }
+                std::set< int > a(s.active.begin(), s.active.end()),
+                                b(single.steps[k].active.begin(), single.steps[k].active.end());
+                EXPECT_EQ(a, b);
+                EXPECT_EQ(single.steps[k].state, s.state);
+                ++k;
+            }
+            EXPECT_EQ(k, single.steps.size());
+        }
+    }
+}
+
+TEST(View, SingleMovesTellTheStory)
+{
+    const Trace t = run(machine_examples(Kind::NFA)[1].machine, "ab", View::SINGLE_MOVES);
+    std::vector< std::string > moves, states;
+    for (const Step & s : t.steps) { moves.push_back(s.move); states.push_back(s.state); }
+    EXPECT_EQ(moves, (std::vector< std::string >{"", "s reads ~ → a*", "s reads ~ → b*", "s has no move on a",
+                                                 "a* reads a → a*", "b* has no move on a", "a* has no move on b"}));
+    EXPECT_EQ(states, (std::vector< std::string >{"{s}", "{a*, s}", "{a*, b*, s}", "waiting: {a*, b*}",
+                                                  "{a*}, waiting: {b*}", "{a*}", "Null"}));
+}
+
+// Can this machine accept w?  A plain search, to compare with.
+static bool pda_accepts(const Machine & m, const std::string & w, std::size_t max_stack)
+{
+    typedef std::tuple< int, std::size_t, std::vector< std::string > > Config;
+    std::vector< Config > todo{Config(m.start, 0, {m.bottom})};
+    std::set< Config > seen(todo.begin(), todo.end());
+    while (!todo.empty())
+    {
+        const auto [q, pos, stack] = todo.back();
+        todo.pop_back();
+        if (pos == w.size() && (m.empty_stack ? stack.empty() : m.state(q)->accepting)) return true;
+        if (stack.empty()) continue;
+        for (const Edge & e : m.edges)
+            for (const Rule & r : e.rules)
+            {
+                if (e.from != q || (!r.pop.empty() && r.pop != stack[0])) continue;
+                if (!r.read.empty() && (pos == w.size() || r.read != std::string(1, w[pos]))) continue;
+                std::vector< std::string > next = r.push;
+                next.insert(next.end(), stack.begin() + (r.pop.empty() ? 0 : 1), stack.end());
+                if (next.size() > max_stack) continue;
+                Config c(e.to, pos + (r.read.empty() ? 0 : 1), next);
+                if (seen.insert(c).second) todo.push_back(c);
+            }
+    }
+    return false;
+}
+
+static Machine random_pda(std::mt19937 & rng)
+{
+    Machine m;
+    m.kind = Kind::PDA;
+    m.alphabet = {"a", "b"};
+    m.empty_stack = rng() % 2 == 0;
+    const int n = 1 + int(rng() % 3);
+    for (int i = 0; i < n; ++i) m.add_state(0, 0, rng() % 2 == 0);
+    const std::vector< std::string > reads{"a", "b", ""}, stack{"Z", "X", ""};
+    for (int k = 2 + int(rng() % 5); k > 0; --k)
+    {
+        const int q = int(rng() % n), p = int(rng() % n);
+        Rule r;
+        r.read = reads[rng() % 3];
+        r.pop = stack[rng() % 3];
+        for (int i = int(rng() % 3); i > 0; --i) r.push.push_back(stack[rng() % 2]);
+        if (!m.edge(q, p)) m.edges.push_back({q, p, {}});
+        auto & rules = m.edge(q, p)->rules;
+        if (std::find(rules.begin(), rules.end(), r) == rules.end()) rules.push_back(r);
+    }
+    return m;
+}
+
+TEST(View, AllBranchesOfAPda)
+{
+    std::mt19937 rng(5);
+    int finished = 0;
+    for (int round = 0; round < 150; ++round)
+    {
+        const Machine m = random_pda(rng);
+        for (const std::string w : {"", "a", "ab", "ba"})
+        {
+            const Trace t = run(m, w, View::ALL_BRANCHES);
+            EXPECT_TRUE(t.verdict == run(m, w).verdict);
+            ASSERT_FALSE(t.steps.empty());
+            int accepting = 0;
+            for (std::size_t i = 0; i < t.steps.size(); ++i)
+            {
+                const Step & s = t.steps[i];
+                ASSERT_FALSE(s.branches.empty());
+                std::set< int > states;
+                for (const Branch & b : s.branches)
+                {
+                    states.insert(b.state);
+                    if (b.end != Branch::ACCEPTS) continue;
+                    ++accepting;
+                    EXPECT_EQ(b.consumed, int(w.size()));
+                    EXPECT_TRUE(m.empty_stack ? b.stack.empty() : m.state(b.state)->accepting);
+                    EXPECT_EQ(i + 1, t.steps.size());               // stops there
+                }
+                EXPECT_EQ(states, std::set< int >(s.active.begin(), s.active.end()));
+                EXPECT_EQ(s.fired.empty(), i == 0);
+            }
+            if (t.summary.find("too many") != std::string::npos) continue;
+            ++finished;
+            EXPECT_EQ(accepting > 0, t.verdict == Verdict::ACCEPTED);
+            EXPECT_EQ(accepting > 0, pda_accepts(m, w, 12));
+        }
+    }
+    EXPECT_GT(finished, 300);
+
+    const Machine pal = machine_examples(Kind::PDA)[1].machine;
+    Trace t = run(pal, "0110", View::ALL_BRANCHES);
+    EXPECT_EQ(t.summary, "A branch accepts after 6 moves.");
+    ASSERT_EQ(t.steps[4].branches.size(), 3u);
+    EXPECT_EQ(t.steps[4].branches[1].end, Branch::STUCK);
+    EXPECT_EQ(join(t.steps[4].branches[1].stack, ""), "110Z");
+    EXPECT_EQ(t.steps[4].branches[2].move, "pop: 1, 1 → ~");
+    t = run(pal, "011", View::ALL_BRANCHES);
+    EXPECT_EQ(t.summary, "Every branch ends without accepting.");
+    for (const Branch & b : t.steps.back().branches) EXPECT_EQ(b.end, Branch::REJECTS);
+
+    // branches that never stop and multiply
+    Machine wild;
+    wild.kind = Kind::PDA;
+    const int q = wild.add_state(0, 0);
+    wild.edges.push_back({q, q, parse_rules(wild, "~, ~ -> X; ~, ~ -> Y; a, X -> ~")});
+    t = run(wild, "a", View::ALL_BRANCHES);
+    EXPECT_NE(t.summary.find("too many"), std::string::npos) << t.summary;
+    // and one that goes round in circles
+    wild.edges = {{q, q, parse_rules(wild, "~, ~ -> ~")}};
+    t = run(wild, "", View::ALL_BRANCHES);
+    ASSERT_EQ(t.steps.size(), 1u);
+    EXPECT_EQ(t.steps[0].branches[0].end, Branch::REPEATS);
+}
+
+//-----------------------------------------------------------------------------
+// Deterministic PDAs
+//-----------------------------------------------------------------------------
+TEST(Model, ConflictsOfAPda)
+{
+    const auto examples = machine_examples(Kind::PDA);
+    EXPECT_TRUE(conflicts(examples[0].machine).empty());
+    EXPECT_EQ(conflicts(examples[1].machine),
+              (std::vector< std::string >{"push: 0, ~ → 0  or  ~, ~ → ~", "push: 1, ~ → 1  or  ~, ~ → ~"}));
+    EXPECT_EQ(conflicts(examples[2].machine).size(), 1u);
+
+    auto count = [](const std::string & rules)
+    {
+        Machine m;
+        m.kind = Kind::PDA;
+        const int q = m.add_state(0, 0);
+        m.edges.push_back({q, q, parse_rules(m, rules)});
+        return conflicts(m).size();
+    };
+    EXPECT_EQ(count("a, X -> ~; b, X -> ~; a, Z -> ~; ~, Y -> ~"), 0u);
+    EXPECT_EQ(count("a, X -> ~; a, X -> X"), 1u);
+    EXPECT_EQ(count("a, X -> ~; ~, X -> ~"), 1u);
+    EXPECT_EQ(count("a, X -> ~; a, ~ -> ~"), 1u);
+    EXPECT_EQ(count("a, X -> a X; a, ~ -> a"), 0u);             // the same move, written twice
+}
+
+TEST(Model, ConflictsMatchTheDefinition)
+{
+    // at most one move for every state, input symbol and stack top
+    std::mt19937 rng(9);
+    int deterministic = 0;
+    for (int round = 0; round < 3000; ++round)
+    {
+        const Machine m = random_pda(rng);
+        bool choice = false;
+        for (const State & q : m.states)
+            for (const std::string & a : input_alphabet(m))
+                for (const std::string & top : work_alphabet(m))
+                {
+                    std::set< std::tuple< std::string, int, std::vector< std::string > > > moves;
+                    for (const Edge & e : m.edges)
+                        for (const Rule & r : e.rules)
+                        {
+                            if (e.from != q.id || (!r.read.empty() && r.read != a)) continue;
+                            if (!r.pop.empty() && r.pop != top) continue;
+                            std::vector< std::string > push = r.push;
+                            if (r.pop.empty()) push.push_back(top);
+                            moves.insert({r.read, e.to, push});
+                        }
+                    choice = choice || moves.size() > 1;
+                }
+        EXPECT_EQ(conflicts(m).empty(), !choice);
+        deterministic += !choice;
+    }
+    EXPECT_GT(deterministic, 100);
+    EXPECT_LT(deterministic, 2900);
 }

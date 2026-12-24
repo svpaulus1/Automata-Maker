@@ -21,6 +21,7 @@ namespace theme
     const QColor PRIMARY_SOFT("#d9ebf1");
     const QColor ACTIVE("#ffc24a");             // current state, current symbol
     const QColor ACTIVE_INK("#8a5a00");
+    const QColor WAITING("#fff0cf");            // a state whose turn is still to come
     const QColor GOOD("#23794a");
     const QColor GOOD_SOFT("#bfe6cd");
     const QColor BAD("#b23a32");

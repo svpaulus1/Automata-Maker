@@ -11,14 +11,16 @@
 
 #include <functional>
 
+class BranchWidget;
 class Canvas;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QTabWidget;
-class QTableWidget;
 class StackWidget;
+class StepTable;
 class TapeWidget;
 
 class MachineTab : public DocumentTab
@@ -32,6 +34,7 @@ public:
     void replaceMachine(const core::Machine & m, const QString & input, const QString & report);
     const core::Machine & machine() const;
     Canvas * canvas() const { return canvas_; }
+    StepTable * stepTable() const { return steps_; }
 
     QString typeName() const override;
     RunBar * runBar() const override { return run_; }
@@ -57,6 +60,9 @@ private:
     void push(const core::Machine & m, const QString & what);
     void apply(const core::Machine & m);
     void settingsEdited();
+    void showDeterminism();
+    void viewChanged();
+    QString unread(int consumed) const;
     void compute();
     void showStep(int index, int msec);
 
@@ -67,13 +73,16 @@ private:
 
     Canvas * canvas_;
     TapeWidget * tape_;
-    StackWidget * stack_ = nullptr;
+    StackWidget * stack_ = nullptr;                 // PDA: one of these is visible
+    BranchWidget * branches_ = nullptr;
     RunBar * run_;
     QLabel * problems_;
     QLineEdit * alphabet_, * bottom_ = nullptr, * blank_ = nullptr;
     QComboBox * accept_ = nullptr;
+    QLabel * type_ = nullptr, * conflicts_ = nullptr;       // PDA: deterministic or not
+    QCheckBox * detailed_ = nullptr;                // NFA: single moves, PDA: all branches
     QTabWidget * info_;
-    QTableWidget * steps_;
+    StepTable * steps_;
     QPlainTextEdit * definition_, * report_;
 };
 

@@ -16,7 +16,7 @@ RunBar::RunBar(QWidget * parent) : QWidget(parent)
 {
     input_ = new QLineEdit;
     input_->setObjectName("input");
-    input_->setPlaceholderText(tr("Input string (leave empty for ε)"));
+    input_->setPlaceholderText(tr("Input string (leave empty for the empty string)"));
     input_->setClearButtonEnabled(true);
     input_->setMinimumWidth(180);
     auto * run_button = new QPushButton(tr("Run"));
