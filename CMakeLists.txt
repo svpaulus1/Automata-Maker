@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # The version of the app: Help > About and the name of the package use it too.
-project(AutomataMaker VERSION 0.1.0 LANGUAGES CXX)
+project(AutomataMaker VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
