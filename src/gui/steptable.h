@@ -34,6 +34,7 @@ signals:
     void stepClicked(int step);
 
 private:
+    void scrollToStep();
     QString rowText(int row, int first_column, const QString & separator) const;
 
     QTableWidget * table_;

@@ -180,7 +180,7 @@ TEST(Run, FiniteAutomatonTraces)
     EXPECT_EQ(t.steps[0].state, "{a*, b*, s}");
     EXPECT_EQ(t.steps[0].fired.size(), std::size_t(2));      // the ε-moves
     EXPECT_EQ(t.steps.back().state, "Null");
-    EXPECT_TRUE(definition(n).find("~, a, b, aa, bb") != std::string::npos);
+    EXPECT_TRUE(definition(n).find("ε, a, b, aa, bb") != std::string::npos);
 }
 
 TEST(Convert, PreservesLanguage)
@@ -249,7 +249,7 @@ TEST(Run, PushdownAutomata)
     }
     const Trace t = run(machine_examples(Kind::PDA)[0].machine, "0011");
     EXPECT_EQ(join(t.steps[2].stack, ""), "XXZ");
-    EXPECT_EQ(t.steps[3].move, "1, X → ~");
+    EXPECT_EQ(t.steps[3].move, "1, X → ε");
     EXPECT_EQ(run(machine_examples(Kind::PDA)[0].machine, "0010").steps.back().consumed, 3);
 
     // pushes forever on ε; must still decide
@@ -316,7 +316,7 @@ TEST(Grammar, DerivationsAndParsers)
     EXPECT_EQ(form(g.leftmost, 1), "aSb");
     EXPECT_EQ(form(g.leftmost, 2), "aaSbb");
     EXPECT_EQ(form(g.leftmost, 3), "aabb");
-    EXPECT_EQ(g.leftmost.steps[3].rule, "S → ~");
+    EXPECT_EQ(g.leftmost.steps[3].rule, "S → ε");
     EXPECT_EQ(g.cyk.size(), std::size_t(4));
     EXPECT_EQ(g.cyk[3][0], "{S}");
 
@@ -385,7 +385,7 @@ TEST(Layout, StatesDoNotOverlap)
 }
 
 //-----------------------------------------------------------------------------
-// The empty string, written ~
+// The empty string: typed as ~, shown as ε
 //-----------------------------------------------------------------------------
 TEST(EmptyString, CanBeTypedInSeveralWays)
 {
@@ -393,9 +393,13 @@ TEST(EmptyString, CanBeTypedInSeveralWays)
     m.kind = Kind::NFA;
     for (const char * text : {"~", "ε", "eps", "epsilon", ""}) EXPECT_EQ(parse_rules(m, text).at(0).read, "") << text;
     EXPECT_EQ(rules_text(m.kind, parse_rules(m, "a, ε")), "a, ~");
+    EXPECT_EQ(rule_text(m.kind, parse_rules(m, "~")[0]), "ε");
     m.kind = Kind::PDA;
     for (const char * text : {"~, ~ -> ~", "ε, ε → ε", "eps, epsilon / eps"})
+    {
         EXPECT_EQ(rules_text(m.kind, parse_rules(m, text)), "~, ~ → ~") << text;
+        EXPECT_EQ(rule_text(m.kind, parse_rules(m, text)[0]), "ε, ε → ε") << text;
+    }
 
     for (const char * text : {"", "  ", "~", "ε"}) EXPECT_TRUE(parse_word(text, {"a"}).empty()) << text;
     EXPECT_EQ(parse_word("~", {"~"}).size(), 1u);           // a Turing machine may use it as a symbol
@@ -408,8 +412,8 @@ TEST(EmptyString, InGrammarsAndRegexes)
     {
         const GrammarRun g = run_grammar(text, false, "aabb");
         EXPECT_TRUE(g.accepted) << text;
-        EXPECT_EQ(g.leftmost.steps.back().rule, "S → ~");
-        EXPECT_EQ(g.slr_steps.at(2).action, "reduce S -> ~");
+        EXPECT_EQ(g.leftmost.steps.back().rule, "S → ε");
+        EXPECT_EQ(g.slr_steps.at(2).action, "reduce S -> ε");
         EXPECT_TRUE(run_grammar(text, false, "~").accepted);
         EXPECT_TRUE(run_grammar(text, false, "").accepted);
     }
@@ -423,7 +427,7 @@ TEST(EmptyString, InGrammarsAndRegexes)
         EXPECT_TRUE(run_regex(text, "b").accepted) << text;
         EXPECT_TRUE(run_regex(text, "ab").accepted) << text;
         EXPECT_FALSE(run_regex(text, "a").accepted) << text;
-        EXPECT_EQ(run_regex(text, "b").steps[0].rest, "(~|a)b") << text;
+        EXPECT_EQ(run_regex(text, "b").steps[0].rest, "(ε|a)b") << text;
     }
     EXPECT_FALSE(run_regex("\\~", "").accepted);                         // the character itself
     EXPECT_TRUE(run_regex("\\~", "~").accepted);
@@ -438,17 +442,22 @@ TEST(EmptyString, InGrammarsAndRegexes)
             EXPECT_EQ(run_regex(text, w).accepted, run_regex(shown, w).accepted) << text << " on " << w;
     }
     try { run_regex("(a|~", ""); FAIL(); }
-    catch (const std::exception & e) { EXPECT_TRUE(std::string(e.what()).find("(a|~") != std::string::npos) << e.what(); }
+    catch (const std::exception & e) { EXPECT_TRUE(std::string(e.what()).find("(a|ε") != std::string::npos) << e.what(); }
 }
 
-// Nothing the app shows contains a symbol that is hard to type.
-TEST(EmptyString, IsNeverShownAsEpsilon)
+// The app shows ε, but in text that can be edited it writes ~.
+TEST(EmptyString, IsShownAsEpsilonButEditedAsTilde)
 {
-    std::string all;
+    std::string all, edited;
     for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
         for (const MachineExample & ex : machine_examples(kind))
         {
             all += ex.title + definition(ex.machine);
+            for (const Edge & e : ex.machine.edges)
+            {
+                edited += rules_text(kind, e.rules);
+                for (const Rule & r : e.rules) all += rule_text(kind, r);
+            }
             for (View view : {View::NORMAL, View::SINGLE_MOVES, View::ALL_BRANCHES})
                 for (const std::string & input : {ex.input, std::string()})
                 {
@@ -460,15 +469,19 @@ TEST(EmptyString, IsNeverShownAsEpsilon)
     for (const TextExample & ex : grammar_examples())
     {
         const GrammarRun g = run_grammar(ex.text, ex.spaced, ex.input);
-        all += ex.text + g.summary + g.slr_table + g.slr_error + grammar_to_pda(ex.text, ex.spaced).report;
+        edited += ex.text;
+        all += g.summary + g.slr_table + g.slr_error + grammar_to_pda(ex.text, ex.spaced).report;
         for (const ShiftReduceStep & s : g.slr_steps) all += s.stack + s.input + s.action;
         for (const DerivationStep & s : g.leftmost.steps) all += s.rule;
     }
-    for (const MachineExample & ex : machine_examples(Kind::NFA)) all += fa_to_regex(ex.machine);
-    EXPECT_EQ(all.find("ε"), std::string::npos);
-    EXPECT_NE(all.find("~"), std::string::npos);
+    for (const MachineExample & ex : machine_examples(Kind::NFA)) edited += fa_to_regex(ex.machine);
+    for (const TreeNode & n : regex_tree("a|~")) all += n.label;
+    EXPECT_EQ(all.find("~"), std::string::npos);
+    EXPECT_NE(all.find("ε"), std::string::npos);
+    EXPECT_EQ(edited.find("ε"), std::string::npos);
+    EXPECT_NE(edited.find("~"), std::string::npos);
     const std::string def = definition(machine_examples(Kind::NFA)[1].machine);
-    EXPECT_NE(def.find("a     b     ~\n"), std::string::npos) << def;
+    EXPECT_NE(def.find("a     b     ε\n"), std::string::npos) << def;
 
     // a state whose name contains "eps" keeps it
     Machine m;
@@ -525,7 +538,7 @@ TEST(View, SingleMovesTellTheStory)
     const Trace t = run(machine_examples(Kind::NFA)[1].machine, "ab", View::SINGLE_MOVES);
     std::vector< std::string > moves, states;
     for (const Step & s : t.steps) { moves.push_back(s.move); states.push_back(s.state); }
-    EXPECT_EQ(moves, (std::vector< std::string >{"", "s reads ~ → a*", "s reads ~ → b*", "s has no move on a",
+    EXPECT_EQ(moves, (std::vector< std::string >{"", "s reads ε → a*", "s reads ε → b*", "s has no move on a",
                                                  "a* reads a → a*", "b* has no move on a", "a* has no move on b"}));
     EXPECT_EQ(states, (std::vector< std::string >{"{s}", "{a*, s}", "{a*, b*, s}", "waiting: {a*, b*}",
                                                   "{a*}, waiting: {b*}", "{a*}", "Null"}));
@@ -625,7 +638,7 @@ TEST(View, AllBranchesOfAPda)
     ASSERT_EQ(t.steps[4].branches.size(), 3u);
     EXPECT_EQ(t.steps[4].branches[1].end, Branch::STUCK);
     EXPECT_EQ(join(t.steps[4].branches[1].stack, ""), "110Z");
-    EXPECT_EQ(t.steps[4].branches[2].move, "pop: 1, 1 → ~");
+    EXPECT_EQ(t.steps[4].branches[2].move, "pop: 1, 1 → ε");
     t = run(pal, "011", View::ALL_BRANCHES);
     EXPECT_EQ(t.summary, "Every branch ends without accepting.");
     for (const Branch & b : t.steps.back().branches) EXPECT_EQ(b.end, Branch::REJECTS);
@@ -652,7 +665,7 @@ TEST(Model, ConflictsOfAPda)
     const auto examples = machine_examples(Kind::PDA);
     EXPECT_TRUE(conflicts(examples[0].machine).empty());
     EXPECT_EQ(conflicts(examples[1].machine),
-              (std::vector< std::string >{"push: 0, ~ → 0  or  ~, ~ → ~", "push: 1, ~ → 1  or  ~, ~ → ~"}));
+              (std::vector< std::string >{"push: 0, ε → 0  or  ε, ε → ε", "push: 1, ε → 1  or  ε, ε → ε"}));
     EXPECT_EQ(conflicts(examples[2].machine).size(), 1u);
 
     auto count = [](const std::string & rules)

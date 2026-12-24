@@ -52,7 +52,7 @@ MainWindow::MainWindow()
     symbols_button_ = new QToolButton(tabs_);
     symbols_button_->setObjectName("symbols");
     symbols_button_->setText(tr("Symbols"));
-    symbols_button_->setToolTip(tr("What ~, -> and the other symbols mean (F1)"));
+    symbols_button_->setToolTip(tr("What ε, → and the other symbols mean (F1)"));
     connect(symbols_button_, &QToolButton::clicked, this, &MainWindow::showSymbols);
 
     buildMenus();

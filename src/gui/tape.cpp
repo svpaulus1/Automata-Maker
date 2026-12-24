@@ -161,7 +161,7 @@ void TapeWidget::paintEvent(QPaintEvent *)
     {
         p.setPen(theme::MUTED);
         p.drawText(QRectF(state_.isEmpty() ? 16 : 16 + CELL + 14, TOP, width(), CELL), Qt::AlignLeft | Qt::AlignVCenter,
-                   state_.isEmpty() ? tr("The input appears here when you run it.") : tr("The input is empty (~)."));
+                   state_.isEmpty() ? tr("The input appears here when you run it.") : tr("The input is empty (ε)."));
         if (state_.isEmpty()) return;
     }
 

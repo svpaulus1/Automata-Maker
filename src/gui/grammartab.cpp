@@ -34,7 +34,7 @@ GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
     spaced_ = new QCheckBox(tr("Symbols are separated by spaces"));
     spaced_->setToolTip(tr("On:  E -> E + id  has the terminals + and id.\n"
                            "Off: every character is a symbol, as in  S -> aSb"));
-    auto * help = new QLabel(tr("One rule per line. | separates alternatives, ~ is the empty string. "
+    auto * help = new QLabel(tr("One rule per line. | separates alternatives, ~ is ε, the empty string. "
                                 "The first rule's variable is the start variable; anything that is "
                                 "never on the left of -> is a terminal. Press F1 for more."));
     help->setObjectName("hint");

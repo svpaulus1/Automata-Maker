@@ -331,7 +331,7 @@ namespace
                     if (fired) s.fired.push_back({e.from, e.to, int(r)});
                     used_eps = used_eps || (fired && read.empty());
                 }
-            if (used_eps) s.move += (s.move.empty() ? "" : ", then ") + EPSILON + " moves";
+            if (used_eps) s.move += (s.move.empty() ? "" : ", then ") + EPSILON + "-moves";
             t.steps.push_back(s);
         }
         const Step & last = t.steps.back();
@@ -711,7 +711,7 @@ Str definition(const Machine & m)
             return with_words(text, N.to_DFA().map_states(
                 [](const std::unordered_set< Str > & S) { return std::to_string(S); }));
         }
-        case Kind::PDA: return our_text(to_pda(m).str());
+        case Kind::PDA: return to_pda(m).str();
         case Kind::TM:  return to_tm(m).str();
     }
     return "";
@@ -826,7 +826,7 @@ Str fa_to_regex(const Machine & m)
     if (r.size() > 20000)
         throw std::runtime_error("The regular expression has " + std::to_string(r.size())
                                  + " parts, which is too long to show.");
-    return regex_text(r.str());
+    return regex_text(r.str(), TYPED_EPSILON);
 }
 
 Conversion regex_to_nfa(const Str & text)
@@ -882,7 +882,7 @@ Conversion grammar_to_pda(const Str & text, bool spaced)
     e.rules = expand;
     e.rules.insert(e.rules.end(), match.begin(), match.end());
     m.edges.push_back(e);
-    c.report = "One state, accepting by empty stack. The " + EPSILON + " moves replace a variable by the "
+    c.report = "One state, accepting by empty stack. The " + EPSILON + "-moves replace a variable by the "
                "right hand side of a rule; the other moves match a terminal with the input.";
     return c;
 }

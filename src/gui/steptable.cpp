@@ -4,6 +4,7 @@
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QTableWidget>
 
 #include <algorithm>
@@ -27,7 +28,11 @@ StepTable::StepTable(const QStringList & columns, int wide, QWidget * parent) : 
     table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     table_->horizontalHeader()->setDefaultSectionSize(62);
     if (wide < 0) table_->horizontalHeader()->setStretchLastSection(true);
-    else table_->horizontalHeader()->setSectionResizeMode(wide, QHeaderView::Stretch);
+    else
+    {
+        table_->horizontalHeader()->setSectionResizeMode(wide, QHeaderView::Stretch);
+        table_->horizontalHeader()->setSectionResizeMode(int(columns.size()) - 1, QHeaderView::ResizeToContents);
+    }
 
     detail_ = new QPlainTextEdit;
     detail_->setObjectName("detail");
@@ -42,6 +47,9 @@ StepTable::StepTable(const QStringList & columns, int wide, QWidget * parent) : 
     setSizes({400, 90});
     setChildrenCollapsible(false);
 
+    // keep the step in view when the table gets smaller
+    connect(table_->verticalScrollBar(), &QScrollBar::rangeChanged, this, &StepTable::scrollToStep,
+            Qt::QueuedConnection);
     connect(table_, &QTableWidget::cellClicked, this, [this](int row)
     {
         emit stepClicked(steps_[row]);
@@ -83,14 +91,21 @@ void StepTable::showStep(int step)
     const QAbstractItemModel * m = table_->model();
     table_->selectionModel()->select(QItemSelection(m->index(first, 0), m->index(last, m->columnCount() - 1)),
                                      QItemSelectionModel::ClearAndSelect);
-    table_->scrollToItem(table_->item(last, 0));
-    table_->scrollToItem(table_->item(first, 0));
+    scrollToStep();
 
     if (first == last) { detail_->setPlainText(rowText(first, 0, "\n")); return; }
     QStringList lines;                          // without the number of the step
     for (int r = first; r <= last && lines.size() < MAX_DETAIL; ++r) lines << rowText(r, 1, ",  ");
     if (last - first >= MAX_DETAIL) lines << "...";
     detail_->setPlainText(lines.join("\n"));
+}
+
+void StepTable::scrollToStep()
+{
+    const QItemSelection rows = table_->selectionModel()->selection();
+    if (rows.isEmpty()) return;
+    table_->scrollTo(table_->model()->index(rows.first().bottom(), 0));
+    table_->scrollTo(table_->model()->index(rows.first().top(), 0));
 }
 
 QString StepTable::detail() const { return detail_->toPlainText(); }

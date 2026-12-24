@@ -1,5 +1,4 @@
 #include "help.h"
-#include "model.h"
 #include "theme.h"
 
 #include <QTextBrowser>
@@ -14,13 +13,14 @@ namespace
         std::vector< Entry > entries;           // no symbol: a heading
     };
 
-    // HTML.  @ stands for core::EPSILON.
+    // HTML
     const std::vector< Section > & sections()
     {
         static const std::vector< Section > s{
             {"", "Everywhere", {
-                {"@", "The <b>empty string</b>: no symbol at all. Textbooks write it &epsilon; (epsilon) or &lambda;. "
-                      "You can also type &epsilon;, and in NFA and PDA labels <code>eps</code> or <code>epsilon</code>."},
+                {"~ &nbsp;&epsilon;", "The <b>empty string</b>: no symbol at all. Type <code>~</code>; the app shows it as "
+                                      "&epsilon; (epsilon). Some textbooks write &lambda;. In NFA and PDA labels, "
+                                      "<code>eps</code> and <code>epsilon</code> work too."},
                 {"a &nbsp;0 &nbsp;(", "A symbol. Every character is a symbol of its own, unless you put spaces between "
                                       "the symbols: <code>id + id</code> has three."},
                 {"-&gt; &nbsp;&rarr;", "Arrow. Type <code>-&gt;</code>; the app shows it as &rarr;."},
@@ -29,11 +29,12 @@ namespace
                          "Textbooks write &empty;."},
                 {"&bull;", "After the title of a tab: there are changes that are not saved."}}},
             {"dfa", "DFA and NFA", {
-                {"", "On the arrows"},
+                {"", "What you type on the arrows"},
                 {"a, b", "Two moves: one that reads a and one that reads b."},
-                {"@", "NFA only: a move that reads nothing. Leaving the label blank means the same."},
+                {"~", "NFA only: a move that reads nothing. The app shows it as &epsilon;. Leaving the label blank "
+                      "means the same."},
                 {"", "Steps"},
-                {"Unread", "The part of the input that has not been read yet. <code>@</code> means that all of it has."},
+                {"Unread", "The part of the input that has not been read yet. <code>&epsilon;</code> means that all of it has."},
                 {"waiting", "NFA with <i>One move at a time</i>: the states that still have to read the current symbol. "
                             "They have a dashed outline."},
                 {"", "Definition"},
@@ -45,17 +46,17 @@ namespace
                           "the cell is the next state. In an NFA it is a set, and <code>{}</code> means no move."},
                 {"-&gt; &nbsp;*", "In front of a row: the start state, and an accepting state."}}},
             {"pda", "PDA", {
-                {"", "On the arrows"},
+                {"", "What you type on the arrows"},
                 {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
                                    "becomes the new top."},
-                {"@, X -&gt; Y", "Read nothing."},
-                {"a, @ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
-                {"a, X -&gt; @", "Put nothing on the stack: X is only removed."},
+                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;."},
+                {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
+                {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
                 {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
                 {"", "Steps"},
                 {"XXZ", "The stack, top first."},
-                {"push: a, @ -&gt; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
+                {"push: a, &epsilon; &rarr; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
                 {"accepts", "This branch has read all of the input and accepts."},
                 {"rejects", "This branch has read all of the input, but does not accept and cannot go on."},
                 {"stuck", "No move fits, although there is input left."},
@@ -66,7 +67,7 @@ namespace
                 {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
                                                    "<code>[]</code> puts nothing back."}}},
             {"tm", "Turing machine", {
-                {"", "On the arrows"},
+                {"", "What you type on the arrows"},
                 {"0 -&gt; X, R", "On a 0: write X, then move the head to the right."},
                 {"L &nbsp;R", "Move the head one cell to the left or to the right."},
                 {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
@@ -85,9 +86,9 @@ namespace
                 {"a+", "a at least once."},
                 {"a?", "a once or not at all."},
                 {"( )", "Grouping: <code>(ab)*</code> repeats all of ab."},
-                {"@", "The empty string. <code>()</code> means the same."},
+                {"~", "The empty string, which the app shows as &epsilon;. <code>()</code> means the same."},
                 {"\\*", "The character * itself. This works for every character with a meaning: "
-                        "<code>| * + ? ( ) &lt; &gt; \\ @</code> and the space."},
+                        "<code>| * + ? ( ) &lt; &gt; \\ ~</code> and the space."},
                 {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
                 {"&empty;", "Matches nothing at all, not even the empty string."},
                 {"", "Tree and steps"},
@@ -100,7 +101,7 @@ namespace
                 {"S -&gt; aSb", "A rule: the variable S can be replaced by aSb. One rule per line, or separated by "
                                 "<code>;</code>. The first variable is the start variable."},
                 {"|", "Or: <code>S -&gt; a | b</code> is short for two rules."},
-                {"@", "The empty string: <code>S -&gt; @</code> removes S."},
+                {"~", "The empty string, which the app shows as &epsilon;: <code>S -&gt; ~</code> removes S."},
                 {"", "Derivation"},
                 {"&rArr;", "One step: one variable is replaced. The underlined variable is the one that is replaced "
                            "next, and the coloured symbols are new."},
@@ -139,7 +140,7 @@ SymbolHelp::SymbolHelp(QWidget * parent) : QDialog(parent)
                             .arg(theme::MUTED.name(), e.meaning);
         html += "</table>";
     }
-    browser_->setHtml(html.replace('@', QString::fromStdString(core::EPSILON).toHtmlEscaped()));
+    browser_->setHtml(html);
     connect(browser_, &QTextBrowser::anchorClicked, this,
             [this](const QUrl & u) { browser_->scrollToAnchor(u.fragment()); });
 

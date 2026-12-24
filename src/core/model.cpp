@@ -32,8 +32,6 @@ namespace
         return parts;
     }
 
-    std::string eps_or(const std::string & s) { return s.empty() ? EPSILON : s; }
-
     // Split "left -> right" at the first ->, → or /.
     bool split_arrow(const std::string & s, std::string & left, std::string & right)
     {
@@ -80,7 +78,7 @@ namespace
 
 bool is_epsilon(const std::string & s)
 {
-    return s == EPSILON || s == "ε" || s == "eps" || s == "epsilon";
+    return s == EPSILON || s == TYPED_EPSILON || s == "eps" || s == "epsilon";
 }
 
 bool State::operator==(const State & s) const
@@ -255,7 +253,7 @@ std::vector< Problem > validate(const Machine & m)
             if (kv.second > 1 && m.state(kv.first.first))
                 fatal(m.state(kv.first.first)->name + " has "
                       + std::to_string(kv.second) + " moves on "
-                      + eps_or(kv.first.second) + ", but this machine is deterministic.");
+                      + (kv.first.second.empty() ? EPSILON : kv.first.second) + ", but this machine is deterministic.");
 
         if (m.kind == Kind::DFA)
         {
@@ -337,7 +335,7 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
             if (!is_epsilon(p)) r.read = p;
             else if (m.kind == Kind::DFA)
                 throw std::invalid_argument("A DFA has to read a symbol in every move. Use the NFA tab for "
-                                            + EPSILON + " moves.");
+                                            + EPSILON + "-moves.");
             add_unique(rules, r);
         }
         if (rules.empty())
@@ -399,23 +397,24 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
     return rules;
 }
 
-std::string rule_text(Kind kind, const Rule & r)
+std::string rule_text(Kind kind, const Rule & r, const std::string & epsilon)
 {
+    auto text = [&](const std::string & s) { return s.empty() ? epsilon : s; };
     switch (kind)
     {
         case Kind::PDA:
-            return eps_or(r.read) + ", " + eps_or(r.pop) + " → " + word_text(r.push);
+            return text(r.read) + ", " + text(r.pop) + " → " + (r.push.empty() ? epsilon : word_text(r.push));
         case Kind::TM:
             return r.read + " → " + r.write + ", " + r.move;
         default:
-            return eps_or(r.read);
+            return text(r.read);
     }
 }
 
 std::string rules_text(Kind kind, const std::vector< Rule > & rules)
 {
     std::vector< std::string > parts;
-    for (const Rule & r : rules) parts.push_back(rule_text(kind, r));
+    for (const Rule & r : rules) parts.push_back(rule_text(kind, r, TYPED_EPSILON));
     return join(parts, kind == Kind::DFA || kind == Kind::NFA ? ", " : "\n");
 }
 
@@ -455,7 +454,7 @@ std::vector< std::string > parse_word(const std::string & text,
                                       const std::vector< std::string > & alphabet)
 {
     const std::string s = trim(text);
-    if ((s == EPSILON || s == "ε")
+    if ((s == EPSILON || s == TYPED_EPSILON)
         && std::find(alphabet.begin(), alphabet.end(), s) == alphabet.end()) return {};
     return split_symbols(s, alphabet);
 }

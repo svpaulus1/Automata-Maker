@@ -945,9 +945,9 @@ void Canvas::editEdge(int from, int to)
     switch (machine_.kind)
     {
         case Kind::DFA: hint = tr("Symbols, e.g.  a, b\nEnter saves, Esc cancels"); break;
-        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ to read nothing.\nEnter saves, Esc cancels"); break;
+        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ for ε (read nothing).\nEnter saves, Esc cancels"); break;
         case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
-                                  "~ means nothing. Shift+Enter for another move."); break;
+                                  "Type ~ for ε (nothing). Shift+Enter for another move."); break;
         case Kind::TM:  hint = tr("read -> write, L or R   e.g.  0 -> X, R\n"
                                   "Blank is %1. Shift+Enter for another move.")
                                    .arg(QString::fromStdString(machine_.blank)); break;

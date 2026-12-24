@@ -33,14 +33,14 @@ is included as a git submodule.
 
 | Machine | Write | Example |
 |---|---|---|
-| DFA, NFA | symbols | `a, b` (`~` in an NFA: read nothing) |
+| DFA, NFA | symbols | `a, b` (`~` in an NFA for ε) |
 | PDA | `read, pop -> push` | `a, X -> Y X` (the first pushed symbol becomes the top) |
 | TM | `read -> write, L or R` | `0 -> X, R` |
 
 PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
 
-`~` is the empty string, which textbooks write as ε. In a PDA it works for any
-part of a move; popping `~` leaves the stack as it is. Regular expressions and
+Type `~` for the empty string; the app shows it as ε. In a PDA it works for any
+part of a move, and popping ε leaves the stack as it is. Regular expressions and
 grammars use it too. F1 explains this and all other symbols.
 
 **Running**

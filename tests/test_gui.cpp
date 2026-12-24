@@ -27,6 +27,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -104,10 +105,15 @@ protected:
         QTest::keyClick(editor(c), end);
     }
 
+    // what is written at an arrow
     static std::string label(Canvas * c, int from, int to)
     {
-        const core::Edge * e = c->machine().edge(from, to);
-        return e ? core::rules_text(c->machine().kind, e->rules) : "(none)";
+        const core::Machine & m = c->machine();
+        const core::Edge * e = m.edge(from, to);
+        if (!e) return "(none)";
+        std::vector< std::string > rules;
+        for (const core::Rule & r : e->rules) rules.push_back(core::rule_text(m.kind, r));
+        return core::join(rules, m.kind == Kind::DFA || m.kind == Kind::NFA ? ", " : "\n");
     }
 
     void press(const QString & text)
@@ -200,7 +206,14 @@ TEST_F(Gui, ConnectingToEmptyCanvasAddsAState)
     drag(c, c->statePoint(0, true), {400, 260});
     ASSERT_EQ(c->machine().states.size(), 2u);
     type(c, "", Qt::Key_Return);                            // blank reads nothing
-    EXPECT_EQ(label(c, 0, 1), "~");
+    EXPECT_EQ(label(c, 0, 1), "ε");
+
+    // shown as ε, edited as ~
+    QTest::mouseDClick(c->viewport(), Qt::LeftButton, {}, c->edgePoint(0, 1));
+    EXPECT_EQ(editor(c)->toPlainText().toStdString(), "~");
+    editor(c)->selectAll();
+    type(c, "a, ~");
+    EXPECT_EQ(label(c, 0, 1), "a, ε");
 }
 
 TEST_F(Gui, ConnectModeDragsFromTheMiddle)
@@ -443,6 +456,30 @@ TEST_F(Gui, StepsCanBeReadInFull)
     window.regexTab()->loadExample(0);
     window.regexTab()->runBar()->toEnd();
     EXPECT_TRUE(window.regexTab()->findChild< StepTable * >()->detail().contains("What may still follow: "));
+}
+
+TEST_F(Gui, TheCurrentStepStaysInView)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    show(tab);
+    tab->loadExample(1);
+    tab->runBar()->toEnd();
+    QTableWidget * table = tab->stepTable()->table();
+    const int last = table->rowCount() - 1;
+    ASSERT_GE(last, 6);
+    auto in_view = [&]
+    {
+        QTest::qWait(20);
+        return table->viewport()->rect().contains(table->visualItemRect(table->item(last, 0)));
+    };
+    EXPECT_TRUE(in_view());
+    tab->stepTable()->setSizes({100, 400});                 // smaller table, larger text below it
+    EXPECT_TRUE(in_view());
+
+    // the header of the last column fits when another column is the wide one
+    show(window.regexTab());
+    QHeaderView * header = window.regexTab()->findChild< StepTable * >()->table()->horizontalHeader();
+    EXPECT_GE(header->sectionSize(3), header->sectionSizeHint(3));
 }
 
 TEST_F(Gui, NfaStepsCanBeSplitIntoMoves)
@@ -749,10 +786,9 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     ASSERT_TRUE(help);
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
-    for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "->", "Null",
+    for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
                            "Sigma", "delta", "Gamma", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "s5"})
         EXPECT_TRUE(text.contains(s)) << s;
-    EXPECT_FALSE(text.contains("@"));                       // placeholder for ~
 
     // it opens at the section of the current tab
     auto * browser = help->findChild< QTextBrowser * >();

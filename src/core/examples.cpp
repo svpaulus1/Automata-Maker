@@ -62,7 +62,7 @@ std::vector< MachineExample > machine_examples(Kind kind)
                  build(kind, {"q0", "q1", "q2"}, {"q2"},
                        {{"q0", "q0", "0, 1"}, {"q0", "q1", "0"}, {"q1", "q2", "1"}}),
                  "1001"},
-                {"a* or b* (with ~ moves)",
+                {"a* or b* (with ε-moves)",
                  build(kind, {"s", "a*", "b*"}, {"a*", "b*"},
                        {{"s", "a*", "~"}, {"s", "b*", "~"}, {"a*", "a*", "a"},
                         {"b*", "b*", "b"}}),

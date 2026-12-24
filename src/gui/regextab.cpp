@@ -104,7 +104,7 @@ void RegexTab::textChanged()
     setModified(true);
     run_->reset();
     core::Tree tree;
-    QString message = tr("| means or, * + ? repeat, ~ is the empty string, \\ before a character "
+    QString message = tr("| means or, * + ? repeat, ~ is ε, the empty string, \\ before a character "
                          "takes it literally, <word> is one symbol. Press F1 for more.");
     bool bad = false;
     try { if (!regex().trimmed().isEmpty()) tree = core::regex_tree(regex().toStdString()); }

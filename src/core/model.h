@@ -17,9 +17,10 @@ namespace core
 {
     enum class Kind { DFA, NFA, PDA, TM };
 
-    // How the empty string is written.  Textbooks use ε, which is on no keyboard.
-    const std::string EPSILON = "~";
-    // True for EPSILON and for the other ways to type it: ε, eps and epsilon.
+    // The empty string.  ε is on no keyboard, so people type ~ and the app
+    // shows ε; only text that is meant to be edited has the ~.
+    const std::string EPSILON = "ε", TYPED_EPSILON = "~";
+    // True for both and for the other ways to type it: eps and epsilon.
     bool is_epsilon(const std::string & s);
 
     struct State
@@ -115,7 +116,8 @@ namespace core
     // Throws std::invalid_argument with a message meant for the user.
     //-------------------------------------------------------------------------
     std::vector< Rule > parse_rules(const Machine & m, const std::string & text);
-    std::string rule_text(Kind kind, const Rule & r);
+    std::string rule_text(Kind kind, const Rule & r, const std::string & epsilon = EPSILON);
+    // All rules as one would type them, to be edited.
     std::string rules_text(Kind kind, const std::vector< Rule > & rules);
 
     // Split text into symbols: at white space if there is any, otherwise by
@@ -123,7 +125,7 @@ namespace core
     std::vector< std::string > split_symbols(const std::string & text,
                                              const std::vector< std::string > & known);
 
-    // The symbols of an input.  EPSILON or ε alone is the empty word.
+    // The symbols of an input.  ~ or ε alone is the empty word.
     std::vector< std::string > parse_word(const std::string & text,
                                           const std::vector< std::string > & alphabet);
 
