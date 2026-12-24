@@ -46,10 +46,20 @@ the result. Symbols with several characters are separated by spaces, as in
 
 ## Download
 
-The [releases page](https://github.com/svpaulus1/Automata-Maker/releases) has a zip
-for 64-bit Windows 10 and 11. Extract all of it and start `AutomataMaker.exe`; there
-is nothing to install. The app is not signed, so Windows may show "Windows
-protected your PC" the first time: choose *More info > Run anyway*.
+The [releases page](https://github.com/svpaulus1/Automata-Maker/releases) has the
+app for 64-bit Windows and Linux. There is nothing to install.
+
+**Windows 10 and 11:** extract all of the zip and start `AutomataMaker.exe`. The app
+is not signed, so Windows may show "Windows protected your PC" the first time:
+choose *More info > Run anyway*.
+
+**Linux:** make the AppImage executable and start it. It needs a system from about
+2022 or later, such as Ubuntu 22.04, Debian 12 or Fedora 36.
+
+```
+chmod +x AutomataMaker-*.AppImage
+./AutomataMaker-*.AppImage
+```
 
 [CHANGELOG.md](CHANGELOG.md) lists what is new in each version.
 
@@ -92,7 +102,8 @@ real window with mouse, keyboard and drop events.
 src/core    machines, runs, conversions, layout; uses the library, no Qt
 src/gui     the Qt Widgets app
 tests       GoogleTest tests for both
-cmake       packaging
-licenses    for the Qt libraries in the Windows zip
+cmake       packaging for Windows
+linux       packaging for Linux: icon, menu entry, AppImage script
+licenses    for the Qt libraries in the downloads
 third_party the Automata Library (submodule)
 ```

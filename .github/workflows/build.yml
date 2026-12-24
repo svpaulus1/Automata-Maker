@@ -1,5 +1,5 @@
-# Builds, tests and packages the Windows version on every push. The zip is at
-# the bottom of the run's page in the Actions tab.
+# Builds, tests and packages the Windows and Linux versions on every push. The
+# downloads are at the bottom of the run's page in the Actions tab.
 #
 # To make a release:
 #   1. Set the version in CMakeLists.txt. In CHANGELOG.md, rename "Unreleased"
@@ -7,8 +7,8 @@
 #      start a new, empty "## [Unreleased]" above it.
 #   2. Get both changes into main.
 #   3. Tag that commit:  git tag v0.1.0   then   git push origin v0.1.0
-# The tag makes a draft release with the zip. Try the zip, then press Publish.
-name: Windows
+# The tag makes a draft release with the downloads. Try them, then press Publish.
+name: Build
 
 on:
   push:
@@ -26,7 +26,7 @@ env:
   QT_VERSION: 6.10.2          # aqtinstall 3.3.0 cannot install 6.11 on Windows
 
 jobs:
-  build:
+  windows:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -92,21 +92,61 @@ jobs:
             build/package/notes.md
           if-no-files-found: error
 
+  linux:
+    runs-on: ubuntu-22.04       # an old one, because the app needs a system at least as new
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 xvfb xdotool
+          pip install aqtinstall==3.3.0
+          python3 -m aqt install-qt linux desktop $QT_VERSION linux_gcc_64 --archives qtbase icu --outputdir ~/Qt
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_PREFIX_PATH=$HOME/Qt/$QT_VERSION/gcc_64
+          cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j4
+
+      - name: Package
+        run: linux/appimage.sh
+
+      - name: Start the packaged app
+        run: |
+          mv ~/Qt ~/Qt-hidden   # the app has to use the Qt inside the package
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          xvfb-run bash -c 'build/package/*.AppImage &
+            timeout 30 xdotool search --sync --onlyvisible --name "^Automata Maker$"'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: build/package/*.AppImage
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          merge-multiple: true
 
       - name: Make a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: >
-          gh release create "$GITHUB_REF_NAME" *.zip --draft --verify-tag
+          gh release create "$GITHUB_REF_NAME" *.zip *.AppImage --draft --verify-tag
           --title "Automata Maker ${GITHUB_REF_NAME#v}" --notes-file notes.md
