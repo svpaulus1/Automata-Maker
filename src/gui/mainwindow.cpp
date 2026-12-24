@@ -4,6 +4,7 @@
 #include "machinetab.h"
 #include "regextab.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -145,6 +146,13 @@ void MainWindow::buildMenus()
             "<p><b>Look around:</b> the wheel scrolls, Ctrl+wheel zooms, the middle button pans.</p>"
             "<p><b>Run:</b> type an input and press Enter. F10 and F9 step forward and back.</p>"));
     });
+    help->addSeparator();
+    help->addAction(tr("&About Automata"), this, [this]
+    {
+        QMessageBox::about(this, tr("About Automata"), tr(
+            "<h3>Automata %1</h3><p>Draw, run and convert automata.</p>").arg(APP_VERSION));
+    });
+    help->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
 }
 
 //-----------------------------------------------------------------------------

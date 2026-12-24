@@ -17,12 +17,15 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QLineEdit>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 using core::Kind;
 
@@ -477,6 +480,22 @@ TEST_F(Gui, DamagedFilesAreRejected)
         EXPECT_FALSE(error.isEmpty());
     }
     EXPECT_EQ(window.machineTab(Kind::DFA)->save(), before);    // left alone
+}
+
+TEST_F(Gui, AboutShowsTheVersion)
+{
+    QString text;
+    QTimer::singleShot(0, [&]
+    {
+        auto * box = qobject_cast< QMessageBox * >(QApplication::activeModalWidget());
+        ASSERT_TRUE(box);
+        text = box->text();
+        box->close();
+    });
+    for (QAction * menu : window.menuBar()->actions())
+        for (QAction * action : menu->menu()->actions())
+            if (action->text() == "&About Automata") action->trigger();
+    EXPECT_TRUE(text.contains(QStringLiteral("Automata " APP_VERSION))) << text.toStdString();
 }
 
 int main(int argc, char * argv[])
