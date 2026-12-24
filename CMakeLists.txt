@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
+# The version of the app: Help > About and the name of the package use it too.
 project(AutomataApp VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -61,6 +62,7 @@ add_library(gui STATIC
     src/gui/treeview.cpp    src/gui/treeview.h)
 target_include_directories(gui PUBLIC src/gui)
 target_link_libraries(gui PUBLIC core Qt6::Widgets)
+target_compile_definitions(gui PUBLIC APP_VERSION="${PROJECT_VERSION}")
 
 # On Windows, copy the Qt DLLs next to an executable so that it starts from
 # Visual Studio or Explorer.
@@ -77,6 +79,7 @@ endfunction()
 add_executable(AutomataApp WIN32 MACOSX_BUNDLE src/main.cpp)
 target_link_libraries(AutomataApp PRIVATE gui)
 deploy_qt(AutomataApp)
+include(cmake/Package.cmake)
 
 #------------------------------------------------------------------------------
 # Tests: GoogleTest, run by CTest
