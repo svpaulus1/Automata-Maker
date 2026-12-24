@@ -17,15 +17,13 @@ else()
 endif()
 
 #------------------------------------------------------------------------------
-# The automata library (header-only), a git submodule by default
+# The automata library (header-only), a git submodule
 #------------------------------------------------------------------------------
-set(AUTOMATA_LIBRARY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/AT_project"
-    CACHE PATH "Checkout of https://github.com/svpaulus1/AT_project")
+set(AUTOMATA_LIBRARY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Automata-Library")
 if(NOT EXISTS "${AUTOMATA_LIBRARY_DIR}/include/automata.h")
     message(FATAL_ERROR
         "The automata library is missing from ${AUTOMATA_LIBRARY_DIR}.\n"
-        "Run:  git submodule update --init\n"
-        "or point AUTOMATA_LIBRARY_DIR at an existing checkout of AT_project.")
+        "Run:  git submodule update --init")
 endif()
 add_library(automata INTERFACE)
 target_include_directories(automata SYSTEM INTERFACE "${AUTOMATA_LIBRARY_DIR}/include")
