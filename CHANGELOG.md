@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- An AppImage for Linux, a single file that runs without installing anything.
+
 ## [0.1.0] - 2026-12-23
 
 Initial release.

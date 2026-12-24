@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Automata Maker
+Comment=Draw, run and convert automata
+Exec=AutomataMaker %f
+Icon=automata-maker
+Terminal=false
+Categories=Education;ComputerScience;
