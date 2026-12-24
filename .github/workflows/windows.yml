@@ -1,0 +1,112 @@
+# Builds, tests and packages the Windows version on every push. The zip is at
+# the bottom of the run's page in the Actions tab.
+#
+# To make a release:
+#   1. Set the version in CMakeLists.txt. In CHANGELOG.md, rename "Unreleased"
+#      to that version and date, for example "## [0.1.0] - 2026-12-31", and
+#      start a new, empty "## [Unreleased]" above it.
+#   2. Get both changes into main.
+#   3. Tag that commit:  git tag v0.1.0   then   git push origin v0.1.0
+# The tag makes a draft release with the zip. Try the zip, then press Publish.
+name: Windows
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  QT_VERSION: 6.10.2          # aqtinstall 3.3.0 cannot install 6.11 on Windows
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Read the version and the release notes
+        run: |
+          version=$(sed -nE 's/^project\(AutomataMaker VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)
+          section=Unreleased
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            section=$version
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt has version $version."
+              exit 1
+            fi
+          fi
+          mkdir -p build/package
+          awk -v section="[$section]" '/^## / { on = index($0, section); next } on' CHANGELOG.md |
+            tr -d '\r' > build/package/notes.md
+          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -q '[^[:space:]]' build/package/notes.md; then
+            echo "::error::CHANGELOG.md has no section for [$version]."
+            exit 1
+          fi
+          cat build/package/notes.md
+
+      - name: Install Qt
+        run: |
+          pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop $QT_VERSION win64_msvc2022_64 --archives qtbase --outputdir C:/Qt
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/$QT_VERSION/msvc2022_64
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -C Release
+
+      - name: Start the packaged app
+        shell: pwsh
+        run: |
+          Expand-Archive build/package/*.zip check
+          $app = Start-Process (Get-ChildItem check -Recurse -Filter AutomataMaker.exe).FullName -PassThru
+          for ($i = 0; $i -lt 30 -and $app.MainWindowTitle -ne "Automata Maker"; $i++) {
+            Start-Sleep 1
+            $app.Refresh()
+          }
+          if ($app.MainWindowTitle -ne "Automata Maker") {
+            throw "The app did not open its window (title: '$($app.MainWindowTitle)')."
+          }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            build/package/*.zip
+            build/package/notes.md
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" *.zip --draft --verify-tag
+          --title "Automata Maker ${GITHUB_REF_NAME#v}" --notes-file notes.md
