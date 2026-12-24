@@ -458,15 +458,35 @@ TEST_F(Gui, ConversionDetachesTheTargetFromItsFile)
     EXPECT_TRUE(dfa->path.isEmpty());
 }
 
+TEST_F(Gui, FilesFromBeforeTheRenameStillOpen)
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("old.automaton");
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write("{\"format\":\"automata-app\",\"version\":1,\"type\":\"dfa\",\"states\":"
+            "[{\"id\":0,\"name\":\"old\"}],\"edges\":[],\"start\":0}");
+    f.close();
+    QString error;
+    ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
+    EXPECT_EQ(canvas(Kind::DFA)->machine().states.at(0).name, "old");
+    EXPECT_EQ(window.windowTitle(), "old.automaton - Automata Maker");
+
+    // Saving writes the new name.
+    ASSERT_TRUE(window.writeFile(window.machineTab(Kind::DFA), path, &error)) << error.toStdString();
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_TRUE(f.readAll().contains("\"automata-maker\""));
+}
+
 TEST_F(Gui, DamagedFilesAreRejected)
 {
     QTemporaryDir dir;
     const QJsonObject before = window.machineTab(Kind::DFA)->save();
     const char * const files[] = {
-        "", "not json", "{}", "{\"format\":\"automata-app\",\"version\":1,\"type\":\"dfa\"}",
-        "{\"format\":\"automata-app\",\"version\":99,\"type\":\"dfa\"}",
-        "{\"format\":\"automata-app\",\"version\":1,\"type\":\"dfa\",\"states\":[{\"id\":0}],\"edges\":[]}",
-        ("{\"format\":\"automata-app\",\"version\":1,\"type\":\"dfa\",\"states\":[{\"id\":0,\"name\":\"q\"}],"
+        "", "not json", "{}", "{\"format\":\"automata-maker\",\"version\":1,\"type\":\"dfa\"}",
+        "{\"format\":\"automata-maker\",\"version\":99,\"type\":\"dfa\"}",
+        "{\"format\":\"automata-maker\",\"version\":1,\"type\":\"dfa\",\"states\":[{\"id\":0}],\"edges\":[]}",
+        ("{\"format\":\"automata-maker\",\"version\":1,\"type\":\"dfa\",\"states\":[{\"id\":0,\"name\":\"q\"}],"
          "\"edges\":[{\"from\":0,\"to\":7,\"moves\":[{\"read\":\"a\"}]}]}")};
     for (const char * text : files)
     {
@@ -494,8 +514,8 @@ TEST_F(Gui, AboutShowsTheVersion)
     });
     for (QAction * menu : window.menuBar()->actions())
         for (QAction * action : menu->menu()->actions())
-            if (action->text() == "&About Automata") action->trigger();
-    EXPECT_TRUE(text.contains(QStringLiteral("Automata " APP_VERSION))) << text.toStdString();
+            if (action->text() == "&About Automata Maker") action->trigger();
+    EXPECT_TRUE(text.contains(QStringLiteral("Automata Maker " APP_VERSION))) << text.toStdString();
 }
 
 int main(int argc, char * argv[])

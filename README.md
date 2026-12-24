@@ -1,4 +1,4 @@
-# Automata-App
+# Automata Maker
 
 A Qt app for drawing, running and converting automata. The algorithms come
 from [AT_project](https://github.com/svpaulus1/AT_project), which is included
@@ -47,7 +47,7 @@ the result. Symbols with several characters are separated by spaces, as in
 ## Download
 
 The [releases page](https://github.com/svpaulus1/Automata-App/releases) has a zip
-for 64-bit Windows 10 and 11. Extract all of it and start `AutomataApp.exe`; there
+for 64-bit Windows 10 and 11. Extract all of it and start `AutomataMaker.exe`; there
 is nothing to install. The app is not signed, so Windows may show "Windows
 protected your PC" the first time: choose *More info > Run anyway*.
 
@@ -108,7 +108,7 @@ Versions are `MAJOR.MINOR.PATCH`:
    cpack --config build/CPackConfig.cmake -C Release
    ```
 
-   The result is `build/package/AutomataApp-0.1.0-windows-x64.zip`. Try it on a PC
+   The result is `build/package/AutomataMaker-0.1.0-windows-x64.zip`. Try it on a PC
    without Qt and Visual Studio.
 5. On GitHub, choose *Releases > Draft a new release*. Create the tag `v0.1.0` on
    `main`, paste the changelog entry, attach the zip and publish.

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # The version of the app: Help > About and the name of the package use it too.
-project(AutomataApp VERSION 0.1.0 LANGUAGES CXX)
+project(AutomataMaker VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -76,9 +76,9 @@ function(deploy_qt target)
     endif()
 endfunction()
 
-add_executable(AutomataApp WIN32 MACOSX_BUNDLE src/main.cpp)
-target_link_libraries(AutomataApp PRIVATE gui)
-deploy_qt(AutomataApp)
+add_executable(AutomataMaker WIN32 MACOSX_BUNDLE src/main.cpp)
+target_link_libraries(AutomataMaker PRIVATE gui)
+deploy_qt(AutomataMaker)
 include(cmake/Package.cmake)
 
 #------------------------------------------------------------------------------

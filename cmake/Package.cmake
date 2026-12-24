@@ -2,7 +2,7 @@
 # Packaging: "cpack" makes a zip of the app.  On Windows the zip also has the
 # Qt and Visual C++ DLLs, so it runs on a PC without Qt or a compiler.
 #------------------------------------------------------------------------------
-install(TARGETS AutomataApp RUNTIME DESTINATION . BUNDLE DESTINATION .)
+install(TARGETS AutomataMaker RUNTIME DESTINATION . BUNDLE DESTINATION .)
 install(FILES LICENSE DESTINATION . RENAME LICENSE.txt)
 install(DIRECTORY licenses DESTINATION .)
 
@@ -26,7 +26,7 @@ if(WIN32)
     install(CODE [[
         execute_process(
             COMMAND "${WINDEPLOYQT}" --no-translations --no-compiler-runtime
-                    "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:AutomataApp>"
+                    "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:AutomataMaker>"
             RESULT_VARIABLE result OUTPUT_QUIET)
         if(NOT result EQUAL 0)
             message(FATAL_ERROR "windeployqt (${WINDEPLOYQT}) failed: ${result}")
@@ -35,7 +35,7 @@ endif()
 
 string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
 string(REPLACE "amd64" "x64" platform "${platform}")
-set(CPACK_PACKAGE_FILE_NAME "AutomataApp-${PROJECT_VERSION}-${platform}")
+set(CPACK_PACKAGE_FILE_NAME "AutomataMaker-${PROJECT_VERSION}-${platform}")
 set(CPACK_PACKAGE_DIRECTORY "${PROJECT_BINARY_DIR}/package")
 if(WIN32)
     set(CPACK_GENERATOR ZIP)
