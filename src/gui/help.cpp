@@ -1,0 +1,161 @@
+#include "help.h"
+#include "theme.h"
+
+#include <QTextBrowser>
+#include <QVBoxLayout>
+
+namespace
+{
+    struct Entry { const char * symbol, * meaning; };
+    struct Section
+    {
+        const char * type, * title;             // type "" is not about one tab
+        std::vector< Entry > entries;           // no symbol: a heading
+    };
+
+    // HTML
+    const std::vector< Section > & sections()
+    {
+        static const std::vector< Section > s{
+            {"", "Everywhere", {
+                {"~ &nbsp;&epsilon;", "The <b>empty string</b>: no symbol at all. Type <code>~</code>; the app shows it as "
+                                      "&epsilon; (epsilon). Some textbooks write &lambda;. In NFA and PDA labels, "
+                                      "<code>eps</code> and <code>epsilon</code> work too."},
+                {"a &nbsp;0 &nbsp;(", "A symbol. Every character is a symbol of its own, unless you put spaces between "
+                                      "the symbols: <code>id + id</code> has three."},
+                {"-&gt; &nbsp;&rarr;", "Arrow. Type <code>-&gt;</code>; the app shows it as &rarr;."},
+                {"{q0, q1}", "A set, here of the two states q0 and q1. <code>{}</code> is the empty set."},
+                {"Null", "The empty set of states: no branch is left, so nothing can be accepted any more. "
+                         "Textbooks write &empty;."},
+                {"&bull;", "After the title of a tab: there are changes that are not saved."}}},
+            {"dfa", "DFA and NFA", {
+                {"", "What you type on the arrows"},
+                {"a, b", "Two moves: one that reads a and one that reads b."},
+                {"~", "NFA only: a move that reads nothing. The app shows it as &epsilon;. Leaving the label blank "
+                      "means the same."},
+                {"", "Steps"},
+                {"Unread", "The part of the input that has not been read yet. <code>&epsilon;</code> means that all of it has."},
+                {"waiting", "NFA with <i>One move at a time</i>: the states that still have to read the current symbol. "
+                            "They have a dashed outline."},
+                {"", "Definition"},
+                {"Sigma", "&Sigma;, the input alphabet."},
+                {"Q", "The set of states."},
+                {"q0", "The start state."},
+                {"F", "The set of accepting (final) states."},
+                {"delta", "&delta;, the moves: the row is the current state, the column is the symbol that is read, and "
+                          "the cell is the next state. In an NFA it is a set, and <code>{}</code> means no move."},
+                {"-&gt; &nbsp;*", "In front of a row: the start state, and an accepting state."}}},
+            {"regex", "Regular expressions", {
+                {"", "What you type"},
+                {"ab", "a, then b."},
+                {"a|b", "a or b."},
+                {"a*", "a any number of times, also not at all."},
+                {"a+", "a at least once."},
+                {"a?", "a once or not at all."},
+                {"( )", "Grouping: <code>(ab)*</code> repeats all of ab."},
+                {"~", "The empty string, which the app shows as &epsilon;. <code>()</code> means the same."},
+                {"\\*", "The character * itself. This works for every character with a meaning: "
+                        "<code>| * + ? ( ) &lt; &gt; \\ ~</code> and the space."},
+                {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
+                {"&empty;", "Matches nothing at all, not even the empty string."},
+                {"", "Tree and steps"},
+                {"&middot;", "In the tree: one part after the other."},
+                {"What may still follow", "An expression for the rest of the input, given what has been read. If it is "
+                                          "&empty;, the input can no longer match."},
+                {"Can stop here", "The part that has been read is already a match."}}},
+            {"cfg", "Grammars", {
+                {"", "What you type"},
+                {"S -&gt; aSb", "A rule: the variable S can be replaced by aSb. One rule per line, or separated by "
+                                "<code>;</code>. The first variable is the start variable."},
+                {"|", "Or: <code>S -&gt; a | b</code> is short for two rules."},
+                {"~", "The empty string, which the app shows as &epsilon;: <code>S -&gt; ~</code> removes S."},
+                {"", "Derivation"},
+                {"&rArr;", "One step: one variable is replaced. The underlined variable is the one that is replaced "
+                           "next, and the coloured symbols are new."},
+                {"", "CYK table"},
+                {"{S, A}", "The variables that generate this part of the input. Row k is about parts of length k. "
+                           "<code>{}</code> means that no variable does."},
+                {"", "Shift-reduce"},
+                {"$", "The end of the input."},
+                {"s5", "Shift: move the next symbol to the stack and go to state 5 of the parser."},
+                {"r2", "Reduce: replace the right hand side of a rule by its variable. The steps below the table show "
+                       "which rule that is."},
+                {"acc", "Accept."},
+                {"5 &nbsp;(under a variable)", "Go to state 5 after reducing to that variable."},
+                {"0 E 1 + 6", "The stack, top last: symbols, and the parser states between them."}}},
+            {"pda", "PDA", {
+                {"", "What you type on the arrows"},
+                {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
+                                   "becomes the new top."},
+                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;."},
+                {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
+                {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
+                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
+                {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
+                {"", "Steps"},
+                {"XXZ", "The stack, top first."},
+                {"push: a, &epsilon; &rarr; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
+                {"accepts", "This branch has read all of the input and accepts."},
+                {"rejects", "This branch has read all of the input, but does not accept and cannot go on."},
+                {"stuck", "No move fits, although there is input left."},
+                {"repeats", "Every move leads to a state, position and stack that some branch already had."},
+                {"", "Definition"},
+                {"Gamma", "&Gamma;, the stack alphabet."},
+                {"Z0", "The symbol that is on the stack at the start."},
+                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
+                                                   "<code>[]</code> puts nothing back."}}},
+            {"tm", "Turing machine", {
+                {"", "What you type on the arrows"},
+                {"0 -&gt; X, R", "On a 0: write X, then move the head to the right."},
+                {"L &nbsp;R", "Move the head one cell to the left or to the right."},
+                {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
+                {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
+                {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
+                {"", "Steps"},
+                {"01[1]0", "The tape. The brackets are around the cell under the head."},
+                {"", "Definition"},
+                {"Gamma", "&Gamma;, all symbols that can be on the tape."},
+                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to p, write X, move right."}}}};
+        return s;
+    }
+}
+
+SymbolHelp::SymbolHelp(QWidget * parent) : QDialog(parent)
+{
+    setWindowTitle(tr("Symbols"));
+    browser_ = new QTextBrowser;
+    browser_->setOpenLinks(false);
+    QString html = "<p>";
+    for (const Section & s : sections())
+        if (*s.type) html += QString("<a href='#%1'>%2</a> &nbsp; ").arg(s.type, s.title);
+    html += "</p>";
+    for (const Section & s : sections())
+    {
+        html += QString("<h3><a name='%1'></a>%2</h3><table width='100%' cellspacing='0' cellpadding='5'>").arg(s.type, s.title);
+        for (const Entry & e : s.entries)
+            if (*e.symbol)
+                html += QString("<tr><td width='32%'><code>%1</code></td><td>%2</td></tr>").arg(e.symbol, e.meaning);
+            else
+                html += QString("<tr><td colspan='2' style='color:%1'><b>%2</b></td></tr>")
+                            .arg(theme::MUTED.name(), e.meaning);
+        html += "</table>";
+    }
+    browser_->setHtml(html);
+    connect(browser_, &QTextBrowser::anchorClicked, this,
+            [this](const QUrl & u) { browser_->scrollToAnchor(u.fragment()); });
+
+    auto * box = new QVBoxLayout(this);
+    box->setContentsMargins(10, 10, 10, 10);
+    box->addWidget(browser_);
+    resize(620, 640);
+}
+
+void SymbolHelp::showSection(const QString & type)
+{
+    show();
+    raise();
+    activateWindow();
+    browser_->scrollToAnchor(type == "nfa" ? QString("dfa") : type);
+}
+
+QString SymbolHelp::text() const { return browser_->toPlainText(); }

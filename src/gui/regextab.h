@@ -9,7 +9,7 @@
 
 class QLabel;
 class QLineEdit;
-class QTableWidget;
+class StepTable;
 class TapeWidget;
 class TreeView;
 
@@ -45,7 +45,7 @@ private:
     QLineEdit * text_;
     QLabel * error_;
     TreeView * tree_;
-    QTableWidget * steps_;
+    StepTable * steps_;
     TapeWidget * tape_;
     RunBar * run_;
     core::RegexRun result_;

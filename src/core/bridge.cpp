@@ -241,16 +241,22 @@ namespace
         }
     }
 
+    // The empty set is a word because many fonts have no good ∅.
     Str set_text(const std::unordered_set< Str > & S)
     {
-        return S.empty() ? "∅" : std::to_string(S);
+        return S.empty() ? "Null" : std::to_string(S);
+    }
+
+    Str states_text(const Machine & m, const std::vector< int > & ids)
+    {
+        std::unordered_set< Str > S;
+        for (int id : ids) S.insert(name(m, id));
+        return set_text(S);
     }
 
     //-------------------------------------------------------------------------
     // Traces
     //-------------------------------------------------------------------------
-    Str quoted(const Word & w) { return w.empty() ? "ε" : word_text(w); }
-
     int rule_reading(const Edge & e, const Str & a)
     {
         for (std::size_t r = 0; r < e.rules.size(); ++r)
@@ -325,7 +331,7 @@ namespace
                     if (fired) s.fired.push_back({e.from, e.to, int(r)});
                     used_eps = used_eps || (fired && read.empty());
                 }
-            if (used_eps) s.move += s.move.empty() ? "ε-moves" : ", then ε-moves";
+            if (used_eps) s.move += (s.move.empty() ? "" : ", then ") + EPSILON + "-moves";
             t.steps.push_back(s);
         }
         const Step & last = t.steps.back();
@@ -333,10 +339,77 @@ namespace
             t.summary = last.state + " contains an accepting state.";
         else if (last.active.empty())
             t.summary = "Every branch is stuck after reading "
-                        + quoted(Word(w.begin(), w.begin() + last.consumed)) + ".";
+                        + word_text(Word(w.begin(), w.begin() + last.consumed)) + ".";
         else
             t.summary = last.state + " contains no accepting state.";
         return t;
+    }
+
+    // Turn every step of an NFA's trace into one step per move.  A symbol
+    // stays unread until every state has had its turn.
+    void split_moves(const Machine & m, Trace & t)
+    {
+        std::vector< Step > steps;
+        for (std::size_t i = 0; i < t.steps.size(); ++i)
+        {
+            const Step & whole = t.steps[i];
+            std::vector< int > reached, waiting;
+            auto show = [&](const Str & move, const Fired * f)
+            {
+                Step s;
+                if (f)
+                {
+                    s.fired.push_back(*f);
+                    if (is_member(f->to, reached)) s.move = move + " (already there)";
+                    else reached.push_back(f->to);
+                }
+                if (s.move.empty()) s.move = move;
+                s.active = reached;
+                s.waiting = waiting;
+                s.consumed = i > 0 ? whole.consumed - 1 : 0;
+                s.state = waiting.empty() ? states_text(m, reached)
+                          : (reached.empty() ? "" : states_text(m, reached) + ", ")
+                                + "waiting: " + states_text(m, waiting);
+                steps.push_back(s);
+            };
+            auto rule = [&](const Fired & f) -> const Rule &
+            { return m.edge(f.from, f.to)->rules[f.rule]; };
+
+            if (i == 0)
+            {
+                reached.push_back(m.start);
+                show("", nullptr);
+            }
+            else
+            {
+                const Str a = t.input[whole.consumed - 1];
+                waiting = t.steps[i - 1].active;
+                while (!waiting.empty())
+                {
+                    const int q = waiting.front();
+                    std::vector< Fired > moves;
+                    for (const Fired & f : whole.fired)
+                        if (f.from == q && !rule(f).read.empty()) moves.push_back(f);
+                    for (std::size_t k = 0; k < moves.size(); ++k)
+                    {
+                        if (k + 1 == moves.size()) waiting.erase(waiting.begin());
+                        show(name(m, q) + " reads " + a + " → " + name(m, moves[k].to), &moves[k]);
+                    }
+                    if (!moves.empty()) continue;
+                    waiting.erase(waiting.begin());
+                    show(name(m, q) + " has no move on " + a, nullptr);
+                }
+                steps.back().consumed = whole.consumed;
+            }
+            for (std::size_t k = 0; k < reached.size(); ++k)    // grows
+                for (const Fired & f : whole.fired)
+                    if (f.from == reached[k] && rule(f).read.empty())
+                    {
+                        show(name(m, f.from) + " reads " + EPSILON + " → " + name(m, f.to), &f);
+                        steps.back().consumed = whole.consumed;
+                    }
+        }
+        t.steps = steps;
     }
 
     // Does rule r take (stack, unread symbol or "") to stack2?
@@ -439,6 +512,83 @@ namespace
         return t;
     }
 
+    // Every run at once: step k has the configurations after k moves.  Runs
+    // that meet in the same configuration are only followed once.
+    Trace run_pda_branches(const Machine & m, const Word & w)
+    {
+        Trace t;
+        t.verdict = to_pda(m)(w) ? Verdict::ACCEPTED : Verdict::REJECTED;
+
+        typedef std::tuple< int, int, Word > Config;    // (state id, position, stack)
+        std::unordered_set< Config > seen{Config(m.start, 0, Word{m.bottom})};
+        std::size_t volume = 0;                         // stack symbols stored
+        Branch first;
+        first.state = m.start;
+        first.stack = {m.bottom};
+        std::vector< Branch > now{first};
+        std::vector< Fired > fired;
+        bool accepted = false, all = true;
+        while (!now.empty() && !accepted && all)
+        {
+            Step s;
+            s.fired = fired;
+            fired.clear();
+            std::vector< Branch > next;
+            for (Branch & b : now)
+            {
+                const bool read_all = b.consumed == int(w.size());
+                if (read_all && (m.empty_stack ? b.stack.empty() : m.state(b.state)->accepting))
+                    b.end = Branch::ACCEPTS;
+                accepted = accepted || b.end == Branch::ACCEPTS;
+                if (!is_member(b.state, s.active)) s.active.push_back(b.state);
+                if (!s.move.empty() && !b.move.empty()) s.move += "; ";
+                s.move += b.move;
+                s.consumed = std::max(s.consumed, b.consumed);
+            }
+            for (Branch & b : now)
+            {
+                if (b.end == Branch::ACCEPTS) continue;
+                const bool read_all = b.consumed == int(w.size());
+                b.end = read_all ? Branch::REJECTS : Branch::STUCK;
+                for (const Edge & e : m.edges)
+                    for (std::size_t r = 0; r < e.rules.size(); ++r)
+                    {
+                        const Rule & rule = e.rules[r];
+                        Branch c;
+                        if (e.from != b.state || (!rule.read.empty() && (read_all || w[b.consumed] != rule.read))
+                            || !pda_result(rule, b.stack, c.stack)) continue;
+                        if (b.end != Branch::GOES_ON) b.end = Branch::REPEATS;
+                        c.state = e.to;
+                        c.consumed = b.consumed + (rule.read.empty() ? 0 : 1);
+                        if (!seen.insert(Config(c.state, c.consumed, c.stack)).second) continue;
+                        b.end = Branch::GOES_ON;
+                        c.move = name(m, e.from) + ": " + rule_text(Kind::PDA, rule);
+                        volume += c.stack.size();
+                        next.push_back(c);
+                        const Fired f{e.from, e.to, int(r)};
+                        if (std::none_of(fired.begin(), fired.end(), [&](const Fired & g)
+                                         { return g.from == f.from && g.to == f.to && g.rule == f.rule; }))
+                            fired.push_back(f);
+                    }
+            }
+            s.state = states_text(m, s.active);
+            s.branches = now;
+            t.steps.push_back(s);
+            all = seen.size() < 20000 && volume < 500000;
+            now = next;
+        }
+
+        const Str n = std::to_string(t.steps.size() - 1);
+        if (accepted)
+            t.summary = "A branch accepts after " + n + (n == "1" ? " move." : " moves.");
+        else if (now.empty())
+            t.summary = "Every branch ends without accepting.";
+        else
+            t.summary = Str(t.verdict == Verdict::ACCEPTED ? "A branch accepts" : "No branch accepts")
+                        + ". There are too many moves to show them all; these are the first " + n + ".";
+        return t;
+    }
+
     Trace run_tm(const Machine & m, const Word & w)
     {
         const Tm M = to_tm(m);
@@ -483,7 +633,7 @@ namespace
                         + " steps. It may never halt.";
         else
         {
-            t.output = quoted(M.output(w, TM_MAX_STEPS));
+            t.output = word_text(M.output(w, TM_MAX_STEPS));
             t.summary = t.verdict == Verdict::ACCEPTED ? "The machine halted in an accepting state."
                         : truncated ? "The machine halted in a state that is not accepting."
                         : last.state + " has no move on "
@@ -495,11 +645,11 @@ namespace
     }
 }
 
-Trace run(const Machine & m, const Str & input)
+Trace run(const Machine & m, const Str & input, View view)
 {
     require_runnable(m);
     const Word Sigma = input_alphabet(m);
-    const Word w = input == "ε" ? Word() : split_symbols(input, Sigma);
+    const Word w = parse_word(input, Sigma);
     Trace t;
     t.input = w;
     for (const Str & a : w)
@@ -514,10 +664,11 @@ Trace run(const Machine & m, const Str & input)
     {
         case Kind::DFA: t = run_dfa(m, w); break;
         case Kind::NFA: t = run_nfa(m, w); break;
-        case Kind::PDA: t = run_pda(m, w); break;
+        case Kind::PDA: t = view == View::ALL_BRANCHES ? run_pda_branches(m, w) : run_pda(m, w); break;
         case Kind::TM:  t = run_tm(m, w); break;
     }
     t.input = w;
+    if (m.kind == Kind::NFA && view == View::SINGLE_MOVES) split_moves(m, t);
     return t;
 }
 
@@ -537,7 +688,7 @@ Str definition(const Machine & m)
         if (words.size() > 12) words.resize(12);
         Word shown;
         for (const Word & w : words)
-            shown.push_back((shown.size() % 6 == 0 && !shown.empty() ? "\n  " : "") + quoted(w));
+            shown.push_back((shown.size() % 6 == 0 && !shown.empty() ? "\n  " : "") + word_text(w));
         return text + "\nShortest accepted words:\n  "
                + (shown.empty() ? Str(M.is_empty() ? "none, the language is empty" : "none found")
                                 : join(shown, ", ")) + "\n";
@@ -552,9 +703,12 @@ Str definition(const Machine & m)
         case Kind::NFA:
         {
             const Nfa N = to_nfa(m);
+            Str text = N.str();                         // the column "eps" is the last one
+            const std::size_t eps = text.find("eps\n", text.find("delta:"));
+            if (eps != Str::npos) text.replace(eps, 3, EPSILON);
             try { check_subsets(N, MAX_STATES); }
-            catch (const std::runtime_error &) { return N.str(); }
-            return with_words(N.str(), N.to_DFA().map_states(
+            catch (const std::runtime_error &) { return text; }
+            return with_words(text, N.to_DFA().map_states(
                 [](const std::unordered_set< Str > & S) { return std::to_string(S); }));
         }
         case Kind::PDA: return to_pda(m).str();
@@ -672,7 +826,7 @@ Str fa_to_regex(const Machine & m)
     if (r.size() > 20000)
         throw std::runtime_error("The regular expression has " + std::to_string(r.size())
                                  + " parts, which is too long to show.");
-    return r.str();
+    return regex_text(r.str(), TYPED_EPSILON);
 }
 
 Conversion regex_to_nfa(const Str & text)
@@ -728,8 +882,8 @@ Conversion grammar_to_pda(const Str & text, bool spaced)
     e.rules = expand;
     e.rules.insert(e.rules.end(), match.begin(), match.end());
     m.edges.push_back(e);
-    c.report = "One state, accepting by empty stack. ε-moves replace a variable by the right "
-               "hand side of a rule; the other moves match a terminal with the input.";
+    c.report = "One state, accepting by empty stack. The " + EPSILON + "-moves replace a variable by the "
+               "right hand side of a rule; the other moves match a terminal with the input.";
     return c;
 }
 }

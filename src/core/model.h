@@ -17,6 +17,12 @@ namespace core
 {
     enum class Kind { DFA, NFA, PDA, TM };
 
+    // The empty string.  ε is on no keyboard, so people type ~ and the app
+    // shows ε; only text that is meant to be edited has the ~.
+    const std::string EPSILON = "ε", TYPED_EPSILON = "~";
+    // True for both and for the other ways to type it: eps and epsilon.
+    bool is_epsilon(const std::string & s);
+
     struct State
     {
         int id = -1;
@@ -28,7 +34,7 @@ namespace core
     };
 
     // One move.  Which fields matter depends on the kind of machine:
-    //   DFA, NFA  read                         ("" is ε)
+    //   DFA, NFA  read                         ("" is the empty string)
     //   PDA       read, pop -> push            (pop "" leaves the stack alone)
     //   TM        read -> write, move
     struct Rule
@@ -90,6 +96,10 @@ namespace core
     };
     std::vector< Problem > validate(const Machine & m);
 
+    // The pairs of moves of a PDA that can both be possible at the same time,
+    // as text.  The PDA is deterministic if there are none.
+    std::vector< std::string > conflicts(const Machine & pda);
+
     // The input alphabet, sorted: declared symbols and symbols on the edges.
     std::vector< std::string > input_alphabet(const Machine & m);
     // Stack symbols (PDA) or tape symbols (TM), sorted.
@@ -102,11 +112,12 @@ namespace core
     //   PDA        a, X -> Y X     one move per line (or separated by ;)
     //   TM         0 -> X, R       one move per line (or separated by ;)
     //
-    // "ε", "eps" and "epsilon" all mean ε, "→" and "/" work like "->".
+    // For the empty string see is_epsilon(); "→" and "/" work like "->".
     // Throws std::invalid_argument with a message meant for the user.
     //-------------------------------------------------------------------------
     std::vector< Rule > parse_rules(const Machine & m, const std::string & text);
-    std::string rule_text(Kind kind, const Rule & r);
+    std::string rule_text(Kind kind, const Rule & r, const std::string & epsilon = EPSILON);
+    // All rules as one would type them, to be edited.
     std::string rules_text(Kind kind, const std::vector< Rule > & rules);
 
     // Split text into symbols: at white space if there is any, otherwise by
@@ -114,10 +125,14 @@ namespace core
     std::vector< std::string > split_symbols(const std::string & text,
                                              const std::vector< std::string > & known);
 
+    // The symbols of an input.  ~ or ε alone is the empty word.
+    std::vector< std::string > parse_word(const std::string & text,
+                                          const std::vector< std::string > & alphabet);
+
     std::vector< std::string > code_points(const std::string & utf8);
     std::string join(const std::vector< std::string > & v, const std::string & sep);
     // Concatenated if every symbol is one character, else separated by spaces.
-    // The empty word is ε.
+    // The empty word is EPSILON.
     std::string word_text(const std::vector< std::string > & w);
 
     const char * kind_name(Kind kind);

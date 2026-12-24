@@ -6,6 +6,7 @@
 int main(int argc, char * argv[])
 {
     QApplication app(argc, argv);
+    app.setOrganizationName("Automata Maker");              // where the settings are stored
     app.setApplicationName("Automata Maker");
     theme::apply(app);
     MainWindow window;

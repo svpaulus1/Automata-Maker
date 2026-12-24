@@ -64,7 +64,7 @@ std::vector< MachineExample > machine_examples(Kind kind)
                  "1001"},
                 {"a* or b* (with ε-moves)",
                  build(kind, {"s", "a*", "b*"}, {"a*", "b*"},
-                       {{"s", "a*", "ε"}, {"s", "b*", "ε"}, {"a*", "a*", "a"},
+                       {{"s", "a*", "~"}, {"s", "b*", "~"}, {"a*", "a*", "a"},
                         {"b*", "b*", "b"}}),
                  "aaa"},
                 {"Third symbol from the end is a",
@@ -75,18 +75,18 @@ std::vector< MachineExample > machine_examples(Kind kind)
         case Kind::PDA:
         {
             Machine balanced = build(kind, {"q"}, {},
-                                     {{"q", "q", "(, Z -> ( Z; (, ( -> ( (; ), ( -> ε; ε, Z -> ε"}});
+                                     {{"q", "q", "(, Z -> ( Z; (, ( -> ( (; ), ( -> ~; ~, Z -> ~"}});
             balanced.empty_stack = true;
             return {
                 {"0ⁿ1ⁿ",
                  build(kind, {"q0", "q1", "q2"}, {"q2"},
-                       {{"q0", "q0", "0, Z -> X Z; 0, X -> X X"}, {"q0", "q1", "1, X -> ε"},
-                        {"q1", "q1", "1, X -> ε"}, {"q1", "q2", "ε, Z -> Z"}}),
+                       {{"q0", "q0", "0, Z -> X Z; 0, X -> X X"}, {"q0", "q1", "1, X -> ~"},
+                        {"q1", "q1", "1, X -> ~"}, {"q1", "q2", "~, Z -> Z"}}),
                  "000111"},
                 {"Even-length palindromes (nondeterministic)",
                  build(kind, {"push", "pop", "done"}, {"done"},
-                       {{"push", "push", "0, ε -> 0; 1, ε -> 1"}, {"push", "pop", "ε, ε -> ε"},
-                        {"pop", "pop", "0, 0 -> ε; 1, 1 -> ε"}, {"pop", "done", "ε, Z -> Z"}}),
+                       {{"push", "push", "0, ~ -> 0; 1, ~ -> 1"}, {"push", "pop", "~, ~ -> ~"},
+                        {"pop", "pop", "0, 0 -> ~; 1, 1 -> ~"}, {"pop", "done", "~, Z -> Z"}}),
                  "0110"},
                 {"Balanced parentheses (empty stack)", balanced, "(()())"}};
         }
@@ -119,11 +119,11 @@ std::vector< MachineExample > machine_examples(Kind kind)
 std::vector< TextExample > grammar_examples()
 {
     return {
-        {"aⁿbⁿ", "S -> aSb | ε", "aaabbb", false},
-        {"Balanced parentheses", "S -> (S)S | ε", "(())()", false},
+        {"aⁿbⁿ", "S -> aSb | ~", "aaabbb", false},
+        {"Balanced parentheses", "S -> (S)S | ~", "(())()", false},
         {"Arithmetic expressions", "E -> E + T | T\nT -> T * F | F\nF -> ( E ) | id",
          "id * ( id + id )", true},
-        {"Palindromes", "S -> aSa | bSb | a | b | ε", "abbabba", false},
+        {"Palindromes", "S -> aSa | bSb | a | b | ~", "abbabba", false},
         {"Tiny English", "S -> NP VP\nNP -> Det N\nVP -> V NP | V\nDet -> the | a\n"
          "N -> cat | dog | robot\nV -> chased | slept", "the robot chased a cat", true}};
 }

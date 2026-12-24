@@ -9,6 +9,8 @@
 #ifndef CORE_GRAMMAR_H
 #define CORE_GRAMMAR_H
 
+#include "model.h"
+
 #include <string>
 #include <vector>
 
@@ -66,7 +68,7 @@ namespace core
     GrammarRun run_grammar(const std::string & text, bool spaced, const std::string & input);
 
     // The grammar rewritten in the library's syntax (symbols separated by
-    // spaces, rules one per line).
+    // spaces, rules one per line, ε for ~).
     std::string library_grammar(const std::string & text, bool spaced);
 
     //-------------------------------------------------------------------------
@@ -78,7 +80,7 @@ namespace core
     {
         int consumed = 0;
         std::string rest;
-        bool nullable = false;                  // rest contains ε: accept here
+        bool nullable = false;                  // rest contains the empty word: accept here
     };
 
     struct RegexRun
@@ -92,9 +94,13 @@ namespace core
     RegexRun run_regex(const std::string & text, const std::string & input);
     Tree regex_tree(const std::string & text);
 
-    // The regex rewritten in the library's syntax: characters outside ASCII
-    // become <...> symbols, since the library reads byte by byte.
+    // The regex rewritten in the library's syntax: ~ becomes ε, and
+    // characters outside ASCII become <...> symbols, since the library reads
+    // byte by byte.  Throws std::invalid_argument if the syntax is wrong.
     std::string library_regex(const std::string & text);
+    // The other way round: a regex printed by the library, to be shown or,
+    // with TYPED_EPSILON, to be edited.
+    std::string regex_text(const std::string & library_text, const std::string & epsilon = EPSILON);
 }
 
 #endif

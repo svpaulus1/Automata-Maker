@@ -1,11 +1,13 @@
 #include "mainwindow.h"
 #include "canvas.h"
 #include "grammartab.h"
+#include "help.h"
 #include "machinetab.h"
 #include "regextab.h"
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -13,8 +15,11 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QToolButton>
 
 using core::Kind;
 
@@ -23,6 +28,7 @@ namespace
     const char * const FORMAT = "automata-maker";
     const char * const OLD_FORMAT = "automata-app";     // the app's first name
     const char * const FILTER = "Automata (*.automaton);;All files (*)";
+    const char * const FOLDER = "folder";               // key in the settings
 }
 
 MainWindow::MainWindow()
@@ -32,15 +38,21 @@ MainWindow::MainWindow()
     tabs_->setDocumentMode(true);
     setCentralWidget(tabs_);
 
-    const QStringList names{tr("DFA"), tr("NFA"), tr("PDA"), tr("Turing machine")};
-    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
-    {
-        auto * tab = new MachineTab(kind);
-        machines_ << tab;
-        addTab(tab, names[int(kind)]);
-    }
+    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM}) machines_ << new MachineTab(kind);
+    // regular languages, then context-free ones, then the rest
+    addTab(machineTab(Kind::DFA), tr("DFA"));
+    addTab(machineTab(Kind::NFA), tr("NFA"));
     addTab(regex_ = new RegexTab, tr("Regex"));
     addTab(grammar_ = new GrammarTab, tr("Grammar (CFG)"));
+    addTab(machineTab(Kind::PDA), tr("PDA"));
+    addTab(machineTab(Kind::TM), tr("Turing machine"));
+
+    // Not a corner widget of the tabs: the style draws a line next to those.
+    symbols_button_ = new QToolButton(tabs_);
+    symbols_button_->setObjectName("symbols");
+    symbols_button_->setText(tr("Symbols"));
+    symbols_button_->setToolTip(tr("What ε, → and the other symbols mean (F1)"));
+    connect(symbols_button_, &QToolButton::clicked, this, &MainWindow::showSymbols);
 
     buildMenus();
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::updateTitle);
@@ -53,6 +65,13 @@ MainWindow::~MainWindow()
     // Tabs still emit modifiedChanged() while they are being destroyed (the
     // undo stacks do), when updateTitle() can no longer look at them.
     for (int i = 0; i < tabs_->count(); ++i) tabs_->widget(i)->disconnect(this);
+}
+
+void MainWindow::resizeEvent(QResizeEvent * e)
+{
+    QMainWindow::resizeEvent(e);
+    symbols_button_->adjustSize();
+    symbols_button_->move(width() - symbols_button_->width() - 12, 5);
 }
 
 void MainWindow::addTab(DocumentTab * tab, const QString & title)
@@ -102,6 +121,7 @@ void MainWindow::buildMenus()
     file->addSeparator();
     file->addAction(tr("&Save"), QKeySequence::Save, this, [this] { save(currentTab(), false); });
     file->addAction(tr("Save &as..."), QKeySequence::SaveAs, this, [this] { save(currentTab(), true); });
+    file->addAction(tr("&Default folder..."), this, &MainWindow::chooseFolder);
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
 
@@ -135,6 +155,7 @@ void MainWindow::buildMenus()
     }
 
     QMenu * help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(tr("&Symbols"), QKeySequence(Qt::Key_F1), this, &MainWindow::showSymbols);
     help->addAction(tr("&How to draw a machine"), this, [this]
     {
         QMessageBox::information(this, tr("How to draw a machine"), tr(
@@ -208,9 +229,33 @@ void MainWindow::openPath(const QString & path)
         QMessageBox::warning(this, tr("Cannot open file"), path + "\n\n" + error);
 }
 
+QString MainWindow::defaultFolder()
+{
+    const QString chosen = QSettings().value(FOLDER).toString();
+    if (!chosen.isEmpty() && QDir(chosen).exists()) return chosen;
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("Automata Maker");
+}
+
+void MainWindow::setDefaultFolder(const QString & folder) { QSettings().setValue(FOLDER, folder); }
+
+void MainWindow::chooseFolder()
+{
+    QDir().mkpath(defaultFolder());
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Default folder for automata"), defaultFolder());
+    if (!folder.isEmpty()) setDefaultFolder(folder);
+}
+
+void MainWindow::showSymbols()
+{
+    if (!symbols_) symbols_ = new SymbolHelp(this);
+    symbols_->showSection(currentTab()->typeName());
+}
+
 void MainWindow::open()
 {
-    const QString path = QFileDialog::getOpenFileName(this, tr("Open"), QString(), FILTER);
+    QString from = defaultFolder();
+    if (!QDir(from).exists()) from = QFileInfo(from).path();
+    const QString path = QFileDialog::getOpenFileName(this, tr("Open"), from, FILTER);
     if (!path.isEmpty()) openPath(path);
 }
 
@@ -219,8 +264,12 @@ bool MainWindow::save(DocumentTab * tab, bool ask_name)
     QString path = tab->path;
     if (path.isEmpty() || ask_name)
     {
-        path = QFileDialog::getSaveFileName(this, tr("Save"), path.isEmpty() ? tab->typeName() + ".automaton" : path,
-                                            FILTER);
+        if (path.isEmpty())
+        {
+            QDir().mkpath(defaultFolder());         // the dialog cannot start in a folder that is not there
+            path = QDir(defaultFolder()).filePath(tab->typeName() + ".automaton");
+        }
+        path = QFileDialog::getSaveFileName(this, tr("Save"), path, FILTER);
         if (path.isEmpty()) return false;
         if (QFileInfo(path).suffix().isEmpty()) path += ".automaton";
     }

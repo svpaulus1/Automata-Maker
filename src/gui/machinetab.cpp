@@ -2,16 +2,17 @@
 #include "canvas.h"
 #include "examples.h"
 #include "layout.h"
+#include "steptable.h"
 #include "storage.h"
 #include "tape.h"
 #include "theme.h"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDrag>
 #include <QFormLayout>
 #include <QGridLayout>
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMimeData>
@@ -22,9 +23,10 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
-#include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 using core::Kind;
 
@@ -96,6 +98,25 @@ namespace
         QPoint start_;
     };
 
+    QString stackText(const std::vector< std::string > & stack)
+    {
+        return stack.empty() ? QObject::tr("empty") : qs(core::word_text(stack));
+    }
+
+    // Why a branch of a PDA goes no further; empty if it does.
+    QString endText(core::Branch::End end)
+    {
+        switch (end)
+        {
+            case core::Branch::GOES_ON: break;
+            case core::Branch::ACCEPTS: return QObject::tr("accepts");
+            case core::Branch::REJECTS: return QObject::tr("rejects");
+            case core::Branch::STUCK:   return QObject::tr("stuck");
+            case core::Branch::REPEATS: return QObject::tr("repeats");
+        }
+        return QString();
+    }
+
     QLabel * heading(const QString & text)
     {
         auto * l = new QLabel(text);
@@ -139,7 +160,12 @@ MachineTab::MachineTab(Kind kind, QWidget * parent) : DocumentTab(parent), kind_
     auto * row = new QHBoxLayout;
     row->setSpacing(0);
     row->addWidget(canvas_, 1);
-    if (kind == Kind::PDA) row->addWidget(stack_ = new StackWidget);
+    if (kind == Kind::PDA)
+    {
+        row->addWidget(stack_ = new StackWidget);
+        row->addWidget(branches_ = new BranchWidget);
+        branches_->hide();
+    }
     auto * left = new QVBoxLayout(drawing);
     left->setContentsMargins(0, 0, 0, 0);
     left->setSpacing(0);
@@ -152,7 +178,7 @@ MachineTab::MachineTab(Kind kind, QWidget * parent) : DocumentTab(parent), kind_
     split->addWidget(buildSide());
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 0);
-    split->setSizes({900, 360});
+    split->setSizes({860, 400});
     split->setChildrenCollapsible(false);
 
     auto * box = new QVBoxLayout(this);
@@ -296,6 +322,15 @@ QWidget * MachineTab::buildSide()
         accept_->addItems({tr("final state"), tr("empty stack")});
         form->addRow(tr("Accept by"), accept_);
         connect(accept_, &QComboBox::activated, this, &MachineTab::settingsEdited);
+        type_ = new QLabel;
+        type_->setObjectName("determinism");
+        type_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        form->addRow(tr("This PDA is"), type_);
+        conflicts_ = new QLabel;
+        conflicts_->setObjectName("hint");
+        conflicts_->setTextFormat(Qt::PlainText);
+        conflicts_->setWordWrap(true);
+        form->addRow(conflicts_);
     }
     if (kind_ == Kind::TM) form->addRow(tr("Blank symbol"), blank_ = new QLineEdit);
     for (QLineEdit * e : {alphabet_, bottom_, blank_})
@@ -305,23 +340,33 @@ QWidget * MachineTab::buildSide()
 
     // trace, definition, conversion report
     info_ = new QTabWidget;
-    steps_ = new QTableWidget;
-    steps_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    steps_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    steps_->setSelectionMode(QAbstractItemView::SingleSelection);
-    steps_->setShowGrid(false);
-    steps_->setWordWrap(false);
-    steps_->verticalHeader()->hide();
-    steps_->verticalHeader()->setDefaultSectionSize(26);
     QStringList columns{tr("Step"), tr("State"), kind_ == Kind::TM ? tr("Tape") : tr("Unread")};
     if (kind_ == Kind::PDA) columns << tr("Stack");
     columns << tr("Move");
-    steps_->setColumnCount(int(columns.size()));
-    steps_->setHorizontalHeaderLabels(columns);
-    steps_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    steps_->horizontalHeader()->setDefaultSectionSize(62);
-    steps_->horizontalHeader()->setStretchLastSection(true);
-    connect(steps_, &QTableWidget::cellClicked, this, [this](int r) { run_->goTo(r); });
+    steps_ = new StepTable(columns);
+    connect(steps_, &StepTable::stepClicked, this, [this](int step) { run_->goTo(step); });
+    auto * steps_page = new QWidget;
+    auto * steps_box = new QVBoxLayout(steps_page);
+    steps_box->setContentsMargins(0, 8, 0, 0);
+    if (kind_ == Kind::NFA)
+    {
+        detailed_ = new QCheckBox(tr("One move at a time"));
+        detailed_->setToolTip(tr("Off: a step reads a symbol in all current states at once.\n"
+                                 "On: every move is a step of its own. States with a dashed outline "
+                                 "still have to read the symbol."));
+    }
+    if (kind_ == Kind::PDA)
+    {
+        detailed_ = new QCheckBox(tr("Show all guesses at once"));
+        detailed_->setToolTip(tr("Off: one run of the PDA, an accepting one if there is one.\n"
+                                 "On: all of its runs side by side, each with its own stack."));
+    }
+    if (detailed_)
+    {
+        steps_box->addWidget(detailed_);
+        connect(detailed_, &QCheckBox::toggled, this, &MachineTab::viewChanged);
+    }
+    steps_box->addWidget(steps_, 1);
 
     auto text = [&]
     {
@@ -334,7 +379,7 @@ QWidget * MachineTab::buildSide()
     definition_ = text();
     report_ = text();
     report_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    info_->addTab(steps_, tr("Steps"));
+    info_->addTab(steps_page, tr("Steps"));
     info_->addTab(definition_, tr("Definition"));
     info_->addTab(report_, tr("Conversion"));
     info_->setTabVisible(2, false);
@@ -367,6 +412,7 @@ void MachineTab::apply(const core::Machine & m)
     if (bottom_) bottom_->setText(qs(m.bottom));
     if (accept_) accept_->setCurrentIndex(m.empty_stack ? 1 : 0);
     if (blank_) blank_->setText(qs(m.blank));
+    if (type_) showDeterminism();
 
     const auto problems = core::validate(m);
     problems_->setVisible(!problems.empty());
@@ -380,6 +426,23 @@ void MachineTab::apply(const core::Machine & m)
     }
     try { definition_->setPlainText(qs(core::definition(m))); }
     catch (const std::exception & e) { definition_->setPlainText(QString::fromUtf8(e.what())); }
+}
+
+void MachineTab::showDeterminism()
+{
+    const QStringList conflicts = qlist(core::conflicts(current_));
+    const bool yes = conflicts.isEmpty();
+    type_->setText(yes ? tr("Deterministic") : tr("Nondeterministic"));
+    type_->setStyleSheet(QString("QLabel { color: %1; background: %2; border-radius: 6px; padding: 2px 10px;"
+                                 " font-weight: 600; }")
+                             .arg((yes ? theme::GOOD : theme::ACTIVE_INK).name(),
+                                  (yes ? theme::GOOD_SOFT : theme::WAITING).name()));
+    const int shown = 2;
+    QString text = tr("There is never more than one possible move.");
+    if (!yes) text = tr("Two moves can be possible at once:") + "\n" + conflicts.mid(0, shown).join("\n");
+    if (conflicts.size() > shown) text += "\n" + tr("and %1 more (hover to see them)").arg(conflicts.size() - shown);
+    conflicts_->setText(text);
+    conflicts_->setToolTip(conflicts.size() > shown ? conflicts.mid(0, 40).join("\n") : QString());
 }
 
 void MachineTab::push(const core::Machine & m, const QString & what)
@@ -411,11 +474,14 @@ void MachineTab::settingsEdited()
 {
     core::Machine m = canvas_->machine();
     m.alphabet = core::split_symbols(alphabet_->text().replace(',', ' ').toStdString(), {});
-    auto symbol = [](QLineEdit * e, std::string & value)
+    // ~ is not a symbol, except on the tape of a Turing machine
+    if (kind_ != Kind::TM)
+        m.alphabet.erase(std::remove_if(m.alphabet.begin(), m.alphabet.end(), core::is_epsilon), m.alphabet.end());
+    auto symbol = [this](QLineEdit * e, std::string & value)
     {
         if (!e) return;
         const std::string s = e->text().simplified().remove(' ').toStdString();
-        if (!s.empty()) value = s;
+        if (!s.empty() && (kind_ == Kind::TM || !core::is_epsilon(s))) value = s;
         e->setText(qs(value));
     };
     symbol(bottom_, m.bottom);
@@ -427,9 +493,28 @@ void MachineTab::settingsEdited()
 //=============================================================================
 // Running
 //=============================================================================
+QString MachineTab::unread(int consumed) const
+{
+    return qs(core::word_text(std::vector< std::string >(trace_.input.begin() + consumed, trace_.input.end())));
+}
+
+void MachineTab::viewChanged()
+{
+    if (branches_)
+    {
+        stack_->setVisible(!detailed_->isChecked());
+        branches_->setVisible(detailed_->isChecked());
+        // once the canvas has its new size
+        QMetaObject::invokeMethod(canvas_, &Canvas::fit, Qt::QueuedConnection);
+    }
+    if (run_->count() > 0) compute();
+}
+
 void MachineTab::compute()
 {
-    try { trace_ = core::run(canvas_->machine(), run_->input().toStdString()); }
+    const core::View view = !detailed_ || !detailed_->isChecked() ? core::View::NORMAL
+                            : kind_ == Kind::NFA ? core::View::SINGLE_MOVES : core::View::ALL_BRANCHES;
+    try { trace_ = core::run(canvas_->machine(), run_->input().toStdString(), view); }
     catch (const std::exception & e)
     {
         run_->showError(QString::fromUtf8(e.what()));
@@ -437,10 +522,20 @@ void MachineTab::compute()
     }
 
     const int n = int(trace_.steps.size());
-    steps_->setRowCount(n);
+    QList< QStringList > rows;
+    QList< int > steps;
     for (int i = 0; i < n; ++i)
     {
         const core::Step & s = trace_.steps[i];
+        for (const core::Branch & b : s.branches)
+        {
+            const QString end = endText(b.end), state = qs(canvas_->machine().state(b.state)->name);
+            rows << QStringList{QString::number(i), end.isEmpty() ? state : tr("%1 (%2)").arg(state, end),
+                                unread(b.consumed), stackText(b.stack), qs(b.move)};
+            steps << i;
+        }
+        if (!s.branches.empty()) continue;
+
         QStringList cells{QString::number(i), qs(s.state)};
         if (kind_ == Kind::TM)
         {
@@ -450,23 +545,12 @@ void MachineTab::compute()
                 tape += long(c) + s.origin == s.head ? "[" + qs(s.tape[c]) + "]" : qs(s.tape[c]);
             cells << tape;
         }
-        else
-            cells << qs(core::word_text(std::vector< std::string >(trace_.input.begin() + s.consumed,
-                                                                  trace_.input.end())));
-        if (kind_ == Kind::PDA) cells << (s.stack.empty() ? tr("empty") : qs(core::word_text(s.stack)));
-        cells << qs(s.move);
-        for (int c = 0; c < cells.size(); ++c)
-        {
-            auto * item = new QTableWidgetItem(cells[c]);
-            item->setToolTip(cells[c]);
-            steps_->setItem(i, c, item);
-        }
+        else cells << unread(s.consumed);
+        if (kind_ == Kind::PDA) cells << stackText(s.stack);
+        rows << (cells << qs(s.move));
+        steps << i;
     }
-    for (int c = 0; c + 1 < steps_->columnCount(); ++c)
-    {
-        steps_->resizeColumnToContents(c);
-        steps_->setColumnWidth(c, std::min(steps_->columnWidth(c) + 6, 170));
-    }
+    steps_->setRows(rows, steps);
     if (n > 0) info_->setCurrentIndex(0);
 
     QString summary = qs(trace_.summary);
@@ -480,10 +564,11 @@ void MachineTab::showStep(int index, int msec)
     if (index < 0)                              // the run was discarded
     {
         trace_ = core::Trace();
-        steps_->setRowCount(0);
+        steps_->clear();
         canvas_->clearStep();
         tape_->clear();
         if (stack_) stack_->clear();
+        if (branches_) branches_->clear();
         return;
     }
     const core::Step & s = trace_.steps[index];
@@ -491,10 +576,27 @@ void MachineTab::showStep(int index, int msec)
     canvas_->showStep(s, msec, last ? &trace_.verdict : nullptr);
     if (kind_ == Kind::TM)
         tape_->showTape(qlist(s.tape), s.origin, s.head, qs(canvas_->machine().blank), qs(s.state), msec);
+    else if (!s.branches.empty())
+    {
+        QMap< int, int > heads;
+        QList< BranchView > views;
+        for (const core::Branch & b : s.branches)
+        {
+            ++heads[b.consumed];
+            BranchView v;
+            v.state = qs(canvas_->machine().state(b.state)->name);
+            v.unread = b.consumed == int(trace_.input.size()) ? tr("all read") : unread(b.consumed);
+            v.end = endText(b.end);
+            v.stack = qlist(b.stack);
+            v.accepts = b.end == core::Branch::ACCEPTS;
+            views << v;
+        }
+        tape_->showHeads(qlist(trace_.input), heads, msec);
+        branches_->setBranches(views);
+    }
     else tape_->showInput(qlist(trace_.input), s.consumed, qs(s.state), msec);
     if (stack_) stack_->setStack(qlist(s.stack), qlist(trace_.steps[std::max(index - 1, 0)].stack));
-    steps_->selectRow(index);
-    steps_->scrollToItem(steps_->item(index, 0));
+    steps_->showStep(index);
 }
 
 //=============================================================================

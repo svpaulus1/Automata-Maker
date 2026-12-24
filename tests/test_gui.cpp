@@ -4,28 +4,43 @@
 //=============================================================================
 #include "canvas.h"
 #include "grammartab.h"
+#include "help.h"
 #include "machinetab.h"
 #include "mainwindow.h"
 #include "regextab.h"
+#include "steptable.h"
 #include "storage.h"
+#include "tape.h"
 #include "theme.h"
 #include "treeview.h"
 
 #include <gtest/gtest.h>
 
+#include <functional>
+
 #include <QApplication>
+#include <QCheckBox>
+#include <QDir>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 
 using core::Kind;
 
@@ -90,10 +105,15 @@ protected:
         QTest::keyClick(editor(c), end);
     }
 
+    // what is written at an arrow
     static std::string label(Canvas * c, int from, int to)
     {
-        const core::Edge * e = c->machine().edge(from, to);
-        return e ? core::rules_text(c->machine().kind, e->rules) : "(none)";
+        const core::Machine & m = c->machine();
+        const core::Edge * e = m.edge(from, to);
+        if (!e) return "(none)";
+        std::vector< std::string > rules;
+        for (const core::Rule & r : e->rules) rules.push_back(core::rule_text(m.kind, r));
+        return core::join(rules, m.kind == Kind::DFA || m.kind == Kind::NFA ? ", " : "\n");
     }
 
     void press(const QString & text)
@@ -101,6 +121,23 @@ protected:
         for (QPushButton * b : window.currentTab()->findChildren< QPushButton * >())
             if (b->text() == text) { QTest::mouseClick(b, Qt::LeftButton); return; }
         FAIL() << "no button " << text.toStdString();
+    }
+
+    // Use a menu entry that opens a dialog, and do something with the dialog.
+    // The dialog has to be closed again.
+    void menu(const QString & text, std::function< void(QDialog *) > in_dialog)
+    {
+        bool found = false;
+        QTimer::singleShot(0, [&]
+        {
+            auto * d = qobject_cast< QDialog * >(QApplication::activeModalWidget());
+            ASSERT_TRUE(d) << "no dialog";
+            in_dialog(d);
+        });
+        for (QAction * m : window.menuBar()->actions())
+            for (QAction * action : m->menu()->actions())
+                if (action->text() == text) { found = true; action->trigger(); }
+        ASSERT_TRUE(found) << "no menu entry " << text.toStdString();
     }
 
     // Skip to the result of running the current tab on input.
@@ -168,8 +205,15 @@ TEST_F(Gui, ConnectingToEmptyCanvasAddsAState)
     drop(c, {200, 200}, "state");
     drag(c, c->statePoint(0, true), {400, 260});
     ASSERT_EQ(c->machine().states.size(), 2u);
-    type(c, "", Qt::Key_Return);                            // blank means ε
+    type(c, "", Qt::Key_Return);                            // blank reads nothing
     EXPECT_EQ(label(c, 0, 1), "ε");
+
+    // shown as ε, edited as ~
+    QTest::mouseDClick(c->viewport(), Qt::LeftButton, {}, c->edgePoint(0, 1));
+    EXPECT_EQ(editor(c)->toPlainText().toStdString(), "~");
+    editor(c)->selectAll();
+    type(c, "a, ~");
+    EXPECT_EQ(label(c, 0, 1), "a, ε");
 }
 
 TEST_F(Gui, ConnectModeDragsFromTheMiddle)
@@ -330,6 +374,19 @@ TEST_F(Gui, ProblemsAreReportedNotThrown)
     EXPECT_EQ(window.currentTab(), window.regexTab());      // nothing converted
 }
 
+TEST_F(Gui, TabsAreInOrder)
+{
+    auto * tabs = window.findChild< QTabWidget * >("modes");
+    QStringList titles, types;
+    for (int t = 0; t < tabs->count(); ++t)
+    {
+        titles << tabs->tabText(t);
+        types << static_cast< DocumentTab * >(tabs->widget(t))->typeName();
+    }
+    EXPECT_EQ(titles.join(", ").toStdString(), "DFA, NFA, Regex, Grammar (CFG), PDA, Turing machine");
+    EXPECT_EQ(types.join(", ").toStdString(), "dfa, nfa, regex, cfg, pda, tm");
+}
+
 TEST_F(Gui, EveryExampleRuns)
 {
     auto * tabs = window.findChild< QTabWidget * >("modes");
@@ -368,9 +425,183 @@ TEST_F(Gui, GrammarDerivationGrowsStepByStep)
     EXPECT_EQ(verdict("aab"), "Rejected");
 }
 
+// The NFA of "the symbol n from the end is a" gets long sets of states.
+TEST_F(Gui, StepsCanBeReadInFull)
+{
+    MachineTab * tab = window.machineTab(Kind::NFA);
+    show(tab);
+    tab->loadExample(2);
+    for (int i = 0; i < 4; ++i) tab->canvas()->addStateInView(false);
+    core::Machine m = tab->machine();
+    for (const core::State & s : m.states)                  // from everywhere to everywhere
+        for (const core::State & t : m.states)
+            if (!m.edge(s.id, t.id)) m.edges.push_back({s.id, t.id, core::parse_rules(m, "a")});
+    tab->replaceMachine(m, "aaaaaaaaaaaaaaaaaaaaaaaa", "");
+    RunBar * r = tab->runBar();
+    r->stepForward();
+    r->stepForward();
+
+    // the text in the table is wider than its column
+    QTableWidget * table = tab->stepTable()->table();
+    const QString state = table->item(1, 1)->text();
+    EXPECT_EQ(state.toStdString(), "{q0, q1, q2, q3, q4, q5, q6, q7}");
+    EXPECT_GT(table->fontMetrics().horizontalAdvance(state), table->columnWidth(1));
+    EXPECT_TRUE(table->item(1, 1)->toolTip().contains(state));
+    // the box below it has all of it, for the current step ...
+    EXPECT_TRUE(tab->stepTable()->detail().contains("State: " + state)) << tab->stepTable()->detail().toStdString();
+    EXPECT_TRUE(tab->stepTable()->detail().startsWith("Step: 1\n"));
+    // ... and for a row that is clicked
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualItemRect(table->item(3, 1)).center());
+    EXPECT_EQ(r->index(), 3);
+    EXPECT_TRUE(tab->stepTable()->detail().startsWith("Step: 3\n"));
+    EXPECT_TRUE(tab->stepTable()->detail().contains("Unread: " + QString(21, 'a')));
+    r->reset();
+    EXPECT_EQ(tab->stepTable()->detail().toStdString(), "");
+
+    // the other tabs with steps work the same way
+    show(window.grammarTab());
+    window.grammarTab()->loadExample(2);
+    window.grammarTab()->runBar()->toEnd();
+    auto * slr = window.grammarTab()->findChild< StepTable * >();
+    emit slr->table()->cellClicked(4, 0);
+    EXPECT_EQ(slr->detail().toStdString(), "Stack: 0 T 3 * 7\nUnread: ( id + id ) $\nAction: shift 4");
+    show(window.regexTab());
+    window.regexTab()->loadExample(0);
+    window.regexTab()->runBar()->toEnd();
+    EXPECT_TRUE(window.regexTab()->findChild< StepTable * >()->detail().contains("What may still follow: "));
+}
+
+TEST_F(Gui, TheCurrentStepStaysInView)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    show(tab);
+    tab->loadExample(1);
+    tab->runBar()->toEnd();
+    QTableWidget * table = tab->stepTable()->table();
+    const int last = table->rowCount() - 1;
+    ASSERT_GE(last, 6);
+    auto in_view = [&]
+    {
+        QTest::qWait(20);
+        return table->viewport()->rect().contains(table->visualItemRect(table->item(last, 0)));
+    };
+    EXPECT_TRUE(in_view());
+    tab->stepTable()->setSizes({100, 400});                 // smaller table, larger text below it
+    EXPECT_TRUE(in_view());
+
+    // the header of the last column fits when another column is the wide one
+    show(window.regexTab());
+    QHeaderView * header = window.regexTab()->findChild< StepTable * >()->table()->horizontalHeader();
+    EXPECT_GE(header->sectionSize(3), header->sectionSizeHint(3));
+}
+
+TEST_F(Gui, NfaStepsCanBeSplitIntoMoves)
+{
+    MachineTab * tab = window.machineTab(Kind::NFA);
+    show(tab);
+    tab->loadExample(0);                                    // input 1001
+    auto * box = tab->findChild< QCheckBox * >();
+    RunBar * r = tab->runBar();
+    r->toEnd();
+    EXPECT_EQ(r->count(), 5);
+    QTest::mouseClick(box, Qt::LeftButton, {}, QPoint(8, box->height() / 2));
+    ASSERT_TRUE(box->isChecked());
+    EXPECT_EQ(r->count(), 9);                               // computed again
+    EXPECT_EQ(r->index(), 0);
+    r->goTo(4);
+    EXPECT_EQ(tab->stepTable()->table()->item(4, 1)->text().toStdString(), "{q0}, waiting: {q0, q1}");
+    window.grab();
+    r->toEnd();
+    EXPECT_EQ(r->verdictText().toStdString(), "Accepted");
+    box->setChecked(false);
+    EXPECT_EQ(r->count(), 5);
+}
+
+TEST_F(Gui, PdaShowsAllGuesses)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    show(tab);
+    tab->loadExample(1);                                    // palindromes, input 0110
+    RunBar * r = tab->runBar();
+    auto * stack = tab->findChild< StackWidget * >();
+    auto * branches = tab->findChild< BranchWidget * >();
+    EXPECT_TRUE(stack->isVisible());
+    EXPECT_FALSE(branches->isVisible());
+    tab->findChild< QCheckBox * >()->setChecked(true);
+    EXPECT_FALSE(stack->isVisible());
+    EXPECT_TRUE(branches->isVisible());
+
+    r->toEnd();
+    EXPECT_EQ(r->verdictText().toStdString(), "Accepted");
+    EXPECT_EQ(branches->count(), 1);
+    r->goTo(4);
+    EXPECT_EQ(branches->count(), 3);
+    window.grab();
+    // one row per branch, all rows of the step are selected
+    QTableWidget * table = tab->stepTable()->table();
+    EXPECT_EQ(table->selectionModel()->selectedRows().size(), 3);
+    const QString detail = tab->stepTable()->detail();
+    EXPECT_EQ(detail.count("State: "), 3) << detail.toStdString();
+    EXPECT_TRUE(detail.contains("State: pop (stuck),  Unread: 0,  Stack: 110Z")) << detail.toStdString();
+    // a click on the second row of step 2
+    int row = 0;
+    while (table->item(row, 0)->text() != "2") ++row;
+    emit table->cellClicked(row + 1, 0);
+    EXPECT_EQ(r->index(), 2);
+    EXPECT_EQ(table->selectionModel()->selectedRows().size(), 3);
+    EXPECT_EQ(tab->stepTable()->detail().count("State: "), 1);
+
+    EXPECT_EQ(verdict("011"), "Rejected");
+    for (int i = 0; i < tab->exampleTitles().size(); ++i)
+    {
+        tab->loadExample(i);
+        EXPECT_EQ(verdict(r->input()), "Accepted");
+        window.grab();
+    }
+    tab->canvas()->addStateInView(false);                   // an edit forgets the run
+    EXPECT_EQ(branches->count(), 0);
+}
+
+TEST_F(Gui, PdaSaysWhetherItIsDeterministic)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    show(tab);
+    auto * type_label = tab->findChild< QLabel * >("determinism");
+    tab->loadExample(0);
+    EXPECT_EQ(type_label->text().toStdString(), "Deterministic");
+    tab->loadExample(1);
+    EXPECT_EQ(type_label->text().toStdString(), "Nondeterministic");
+
+    Canvas * c = blank(Kind::PDA);
+    c->addStateInView(false);
+    auto self_loop = [&](const QString & text)
+    {
+        core::Machine m = c->machine();
+        const int q = m.states.at(0).id;
+        m.edges = {{q, q, core::parse_rules(m, text.toStdString())}};
+        tab->replaceMachine(m, "", "");
+    };
+    self_loop("a, Z -> Z; b, Z -> Z");
+    EXPECT_EQ(type_label->text().toStdString(), "Deterministic");
+    self_loop("a, Z -> Z; ~, Z -> Z");
+    EXPECT_EQ(type_label->text().toStdString(), "Nondeterministic");
+    tab->undo();
+    EXPECT_EQ(type_label->text().toStdString(), "Deterministic");
+}
+
 //-----------------------------------------------------------------------------
 // Conversions between tabs
 //-----------------------------------------------------------------------------
+TEST_F(Gui, TheEmptySetOfStatesIsCalledNull)
+{
+    show(window.machineTab(Kind::NFA));
+    window.machineTab(Kind::NFA)->loadExample(1);
+    press("To DFA");
+    ASSERT_EQ(window.currentTab(), window.machineTab(Kind::DFA));
+    EXPECT_TRUE(canvas(Kind::DFA)->machine().state_named("Null"));
+    EXPECT_FALSE(canvas(Kind::DFA)->machine().state_named("∅"));
+}
+
 TEST_F(Gui, ConversionChainKeepsTheLanguage)
 {
     show(window.regexTab());
@@ -478,6 +709,50 @@ TEST_F(Gui, FilesFromBeforeTheRenameStillOpen)
     EXPECT_TRUE(f.readAll().contains("\"automata-maker\""));
 }
 
+TEST_F(Gui, FilesAreSavedInTheDefaultFolder)
+{
+    // unless the user chooses another one
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    EXPECT_EQ(MainWindow::defaultFolder(), QDir(documents).filePath("Automata Maker"));
+    MainWindow::setDefaultFolder("/this/folder/does/not/exist");
+    EXPECT_EQ(MainWindow::defaultFolder(), QDir(documents).filePath("Automata Maker"));
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(QDir(dir.path()).mkdir("mine") && QDir(dir.path()).mkdir("other"));
+    MainWindow::setDefaultFolder(dir.path());
+    menu("&Default folder...", [&](QDialog * d)
+    {
+        auto * f = qobject_cast< QFileDialog * >(d);
+        ASSERT_TRUE(f);
+        EXPECT_EQ(f->directory(), QDir(dir.path()));
+        f->setDirectory(dir.filePath("mine"));
+        static_cast< QDialog * >(f)->accept();
+    });
+    EXPECT_EQ(QDir(MainWindow::defaultFolder()), QDir(dir.filePath("mine")));
+
+    show(window.machineTab(Kind::TM));
+    menu("&Save", [&](QDialog * d)
+    {
+        EXPECT_EQ(static_cast< QFileDialog * >(d)->directory(), QDir(dir.filePath("mine")));
+        static_cast< QDialog * >(d)->accept();
+    });
+    EXPECT_TRUE(QFile::exists(dir.filePath("mine/tm.automaton")));
+    // saving under another name starts where the file is
+    QString error;
+    ASSERT_TRUE(window.writeFile(window.currentTab(), dir.filePath("other/x.automaton"), &error));
+    menu("Save &as...", [&](QDialog * d)
+    {
+        EXPECT_EQ(static_cast< QFileDialog * >(d)->directory(), QDir(dir.filePath("other")));
+        d->reject();
+    });
+    menu("&Open...", [&](QDialog * d)
+    {
+        EXPECT_EQ(static_cast< QFileDialog * >(d)->directory(), QDir(dir.filePath("mine")));
+        d->reject();
+    });
+    QSettings().clear();
+}
+
 TEST_F(Gui, DamagedFilesAreRejected)
 {
     QTemporaryDir dir;
@@ -505,17 +780,62 @@ TEST_F(Gui, DamagedFilesAreRejected)
 TEST_F(Gui, AboutShowsTheVersion)
 {
     QString text;
-    QTimer::singleShot(0, [&]
+    menu("&About Automata Maker", [&](QDialog * d)
     {
-        auto * box = qobject_cast< QMessageBox * >(QApplication::activeModalWidget());
-        ASSERT_TRUE(box);
-        text = box->text();
-        box->close();
+        text = static_cast< QMessageBox * >(d)->text();
+        d->close();
     });
-    for (QAction * menu : window.menuBar()->actions())
-        for (QAction * action : menu->menu()->actions())
-            if (action->text() == "&About Automata Maker") action->trigger();
     EXPECT_TRUE(text.contains(QStringLiteral("Automata Maker " APP_VERSION))) << text.toStdString();
+}
+
+TEST_F(Gui, HelpExplainsTheSymbols)
+{
+    show(window.regexTab());
+    EXPECT_FALSE(window.findChild< SymbolHelp * >());
+    for (QAction * m : window.menuBar()->actions())
+        for (QAction * action : m->menu()->actions())
+            if (action->shortcut() == QKeySequence(Qt::Key_F1)) action->trigger();
+    auto * help = window.findChild< SymbolHelp * >();
+    ASSERT_TRUE(help);
+    EXPECT_TRUE(help->isVisible());
+    const QString text = help->text();
+    for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
+                           "Sigma", "delta", "Gamma", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "s5"})
+        EXPECT_TRUE(text.contains(s)) << s;
+
+    // it opens at the section of the current tab
+    auto * browser = help->findChild< QTextBrowser * >();
+    QCoreApplication::processEvents();
+    const int at_regex = browser->verticalScrollBar()->value();
+    EXPECT_GT(at_regex, 0);
+    help->close();
+    show(window.machineTab(Kind::DFA));
+    QTest::mouseClick(window.findChild< QToolButton * >("symbols"), Qt::LeftButton);
+    EXPECT_TRUE(help->isVisible());
+    QCoreApplication::processEvents();
+    EXPECT_LT(browser->verticalScrollBar()->value(), at_regex);
+}
+
+TEST_F(Gui, TheEmptyStringIsNotASymbol)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    blank(Kind::PDA);
+    canvas(Kind::PDA)->addStateInView(true);
+    QList< QLineEdit * > fields;
+    for (QLineEdit * e : tab->findChildren< QLineEdit * >())
+        if (e->objectName() != "input" && e->isVisible()) fields << e;
+    ASSERT_EQ(fields.size(), 2);                            // extra symbols, start of the stack
+    for (QLineEdit * e : fields)
+    {
+        e->setFocus();
+        e->selectAll();
+        QTest::keyClicks(e, e == fields[0] ? "a ~ b eps" : "~");
+        QTest::keyClick(e, Qt::Key_Return);
+    }
+    EXPECT_EQ(core::join(tab->machine().alphabet, " "), "a b");
+    EXPECT_EQ(tab->machine().bottom, "Z");
+    EXPECT_EQ(verdict("~"), "Accepted");
+    EXPECT_EQ(tab->runBar()->count(), 1);
 }
 
 int main(int argc, char * argv[])
@@ -524,7 +844,14 @@ int main(int argc, char * argv[])
 #ifndef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
 #endif
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);    // tests can only use Qt's own
     QApplication app(argc, argv);
+    // keep away from the settings of the real app
+    QTemporaryDir settings;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+    app.setOrganizationName("Automata Maker");
+    app.setApplicationName("Tests");
     theme::apply(app);
     return RUN_ALL_TESTS();
 }

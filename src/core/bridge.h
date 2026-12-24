@@ -19,6 +19,24 @@ namespace core
         int from, to, rule;
     };
 
+    // One way a nondeterministic PDA can go on: one of its guesses.
+    struct Branch
+    {
+        enum End
+        {
+            GOES_ON,
+            ACCEPTS,
+            REJECTS,                            // all input read, but not accepting
+            STUCK,                              // no move fits
+            REPEATS                             // leads only to where some branch has been
+        };
+        int state = -1;                         // id
+        int consumed = 0;
+        std::vector< std::string > stack;       // top first
+        std::string move;                       // the move that led here, as text
+        End end = GOES_ON;
+    };
+
     // One instantaneous description of a computation.
     struct Step
     {
@@ -31,6 +49,18 @@ namespace core
         std::vector< std::string > tape;        // TM: tape[0] is cell number origin
         long origin = 0;
         long head = 0;                          // TM: cell number of the head
+
+        std::vector< int > waiting;             // SINGLE_MOVES: states that still have
+                                                // to read the current symbol
+        std::vector< Branch > branches;         // ALL_BRANCHES
+    };
+
+    // How a nondeterministic machine is shown.
+    enum class View
+    {
+        NORMAL,         // NFA: one step per symbol.  PDA: a single run.
+        SINGLE_MOVES,   // NFA: one step per move
+        ALL_BRANCHES    // PDA: every run at once, one step per move
     };
 
     enum class Verdict { ACCEPTED, REJECTED, UNDECIDED };
@@ -51,8 +81,8 @@ namespace core
     const std::size_t MAX_STATES     = 200;     // largest machine drawn
 
     // Run m on the input text.  Throws std::invalid_argument if m has a fatal
-    // problem (see validate()).
-    Trace run(const Machine & m, const std::string & input);
+    // problem (see validate()).  The view changes the steps, not the verdict.
+    Trace run(const Machine & m, const std::string & input, View view = View::NORMAL);
 
     // The library's printed form of the machine; for a DFA or NFA also the
     // shortest accepted words.

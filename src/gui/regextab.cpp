@@ -1,10 +1,10 @@
 #include "regextab.h"
 #include "examples.h"
+#include "steptable.h"
 #include "tape.h"
 #include "theme.h"
 #include "treeview.h"
 
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -34,18 +34,8 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     error_->setTextFormat(Qt::PlainText);
     error_->setWordWrap(true);
     tree_ = new TreeView(tr("The syntax tree of the expression appears here."));
-    steps_ = new QTableWidget(0, 4);
-    steps_->setHorizontalHeaderLabels({tr("Step"), tr("Read"), tr("What may still follow"), tr("Can stop here")});
-    steps_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    steps_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    steps_->setSelectionMode(QAbstractItemView::SingleSelection);
-    steps_->setShowGrid(false);
-    steps_->setWordWrap(false);
-    steps_->verticalHeader()->hide();
-    steps_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    steps_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    steps_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    connect(steps_, &QTableWidget::cellClicked, this, [this](int r) { run_->goTo(r); });
+    steps_ = new StepTable({tr("Step"), tr("Read"), tr("What may still follow"), tr("Can stop here")}, 2);
+    connect(steps_, &StepTable::stepClicked, this, [this](int step) { run_->goTo(step); });
     tape_ = new TapeWidget;
     run_ = new RunBar;
 
@@ -114,8 +104,8 @@ void RegexTab::textChanged()
     setModified(true);
     run_->reset();
     core::Tree tree;
-    QString message = tr("| means or, * + ? repeat, () is ε, \\ before a character takes it literally, "
-                         "<word> is one symbol");
+    QString message = tr("| means or, * + ? repeat, ~ is ε, the empty string, \\ before a character "
+                         "takes it literally, <word> is one symbol. Press F1 for more.");
     bool bad = false;
     try { if (!regex().trimmed().isEmpty()) tree = core::regex_tree(regex().toStdString()); }
     catch (const std::exception & e) { message = QString::fromUtf8(e.what()); bad = true; }
@@ -149,20 +139,15 @@ void RegexTab::compute()
         return;
     }
     const int n = int(result_.steps.size());
-    steps_->setRowCount(n);
+    QList< QStringList > rows;
     for (int i = 0; i < n; ++i)
     {
         const core::RegexStep & s = result_.steps[i];
-        const QStringList cells{QString::number(i), i > 0 ? qs(result_.input[s.consumed - 1]) : QString(),
-                                qs(s.rest), s.nullable ? tr("yes") : tr("no")};
-        for (int c = 0; c < cells.size(); ++c)
-        {
-            auto * item = new QTableWidgetItem(cells[c]);
-            item->setToolTip(cells[c]);
-            steps_->setItem(i, c, item);
-        }
-        steps_->item(i, 2)->setFont(theme::mono(11));
+        rows << QStringList{QString::number(i), i > 0 ? qs(result_.input[s.consumed - 1]) : QString(),
+                            qs(s.rest), s.nullable ? tr("yes") : tr("no")};
     }
+    steps_->setRows(rows);
+    for (int i = 0; i < n; ++i) steps_->table()->item(i, 2)->setFont(theme::mono(11));
     run_->load(n, result_.accepted ? core::Verdict::ACCEPTED : core::Verdict::REJECTED, qs(result_.summary));
 }
 
@@ -170,14 +155,13 @@ void RegexTab::showStep(int index, int msec)
 {
     if (index < 0)
     {
-        steps_->setRowCount(0);
+        steps_->clear();
         tape_->clear();
         return;
     }
     const core::RegexStep & s = result_.steps[index];
     tape_->showInput(qlist(result_.input), s.consumed, qs(s.rest), msec);
-    steps_->selectRow(index);
-    steps_->scrollToItem(steps_->item(index, 0));
+    steps_->showStep(index);
 }
 
 void RegexTab::undo() { text_->undo(); }
