@@ -4,6 +4,7 @@
 #include "bridge.h"
 #include "examples.h"
 #include "grammar.h"
+#include "latex.h"
 #include "layout.h"
 
 #include <gtest/gtest.h>
@@ -79,7 +80,9 @@ TEST(Model, RulesParseAndPrint)
     EXPECT_EQ(rules_text(m.kind, parse_rules(m, "0 -> X, R; 1/1,l; Y -> R")),
              "0 → X, R\n1 → 1, L\nY → Y, R");
     EXPECT_ANY_THROW(parse_rules(m, "0 -> X"));
-    EXPECT_ANY_THROW(parse_rules(m, "0 -> X, S"));
+    EXPECT_ANY_THROW(parse_rules(m, "0 -> X, Q"));
+    EXPECT_EQ(rules_text(m.kind, parse_rules(m, "0 -> X, N; 1 -> X, n; X -> Y, S; Y -> Z, s; Z -> N")),
+              "0 → X, N\n1 → X, N\nX → Y, N\nY → Z, N\nZ → Z, N");
 
     // what is shown can be typed back in
     for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
@@ -299,6 +302,40 @@ TEST(Run, TuringMachines)
     EXPECT_EQ(t.steps.size(), TM_SHOWN_STEPS + 1);
     loop.alphabet = {"B"};
     EXPECT_ANY_THROW(run(loop, ""));
+}
+
+// N: the head stays where it is.
+TEST(Run, TuringMachinesThatStay)
+{
+    Machine m;                                              // replaces a by b, then b by c
+    m.kind = Kind::TM;
+    m.alphabet = {"a"};
+    const int p = m.add_state(0, 0), q = m.add_state(150, 0), r = m.add_state(300, 0);
+    m.start = p;
+    m.state(r)->accepting = true;
+    m.edges.push_back({p, q, parse_rules(m, "a -> b, N")});
+    m.edges.push_back({q, r, parse_rules(m, "b -> c, R")});
+    const Trace t = run(m, "aa");
+    EXPECT_TRUE(t.verdict == Verdict::ACCEPTED);
+    EXPECT_EQ(t.output, "ca");
+    ASSERT_EQ(t.steps.size(), 3u);
+    EXPECT_EQ(t.steps[0].head, 0);
+    EXPECT_EQ(t.steps[1].head, 0);
+    EXPECT_EQ(t.steps[1].tape.at(std::size_t(-t.steps[1].origin)), "b");
+    EXPECT_EQ(t.steps[2].head, 1);
+    EXPECT_EQ(t.steps[1].move, "a → b, N");
+    check_trace(m, t);
+    EXPECT_NE(definition(m).find("N"), std::string::npos);
+    EXPECT_TRUE(run(m, "").verdict == Verdict::REJECTED);
+
+    // staying next to blanks, on both ends of the tape
+    m.edges[0].rules = parse_rules(m, "a -> B, N");
+    m.edges[1].rules = parse_rules(m, "B -> B, L");
+    const Trace blank = run(m, "a");
+    EXPECT_TRUE(blank.verdict == Verdict::ACCEPTED);
+    ASSERT_EQ(blank.steps.size(), 3u);
+    EXPECT_EQ(blank.steps[1].head, 0);
+    EXPECT_EQ(blank.steps[2].head, -1);
 }
 
 TEST(Grammar, DerivationsAndParsers)
@@ -713,4 +750,112 @@ TEST(Model, ConflictsMatchTheDefinition)
     }
     EXPECT_GT(deterministic, 100);
     EXPECT_LT(deterministic, 2900);
+}
+
+//-----------------------------------------------------------------------------
+// Descriptions
+//-----------------------------------------------------------------------------
+TEST(Examples, SayWhatTheyAreFor)
+{
+    for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
+        for (const MachineExample & ex : machine_examples(kind))
+            EXPECT_GT(ex.machine.description.size(), 20u) << ex.title;
+    for (const auto & list : {grammar_examples(), regex_examples()})
+        for (const TextExample & ex : list) EXPECT_GT(ex.description.size(), 20u) << ex.title;
+}
+
+TEST(Convert, KeepsTheDescription)
+{
+    Machine m = machine_examples(Kind::NFA)[0].machine;
+    m.description = "Ends in 01.";
+    const Machine d = nfa_to_dfa(m).machine;
+    EXPECT_EQ(d.description, m.description);
+    for (auto f : {dfa_to_nfa, minimize, complete, renumber})
+        EXPECT_EQ(f(d).machine.description, m.description);
+    // the complement is another language, and its complement the first one again
+    const Machine c = complement(d).machine;
+    EXPECT_EQ(c.description, "The opposite of this machine:\nEnds in 01.");
+    EXPECT_EQ(complement(c).machine.description, m.description);
+}
+
+//-----------------------------------------------------------------------------
+// LaTeX
+//-----------------------------------------------------------------------------
+TEST(Latex, NamesAndSymbols)
+{
+    const std::pair< const char *, const char * > known[] = {
+        {"q", "q"}, {"q0", "q_0"}, {"q10", "q_{10}"}, {"q_1", "q_1"}, {"q₁₂", "q_{12}"}, {"p'", "p'"},
+        {"q0'", "q_0'"}, {"0", "0"}, {"10", "10"}, {"even", "\\mathit{even}"}, {"ε", "\\epsilon"},
+        {"{q0, q1}", "\\{q_0, q_1\\}"}, {"{q0,q1}", "\\{q_0, q_1\\}"}, {"σa", "\\sigma a"},
+        {"a_b", "a\\_b"}, {"50%", "50\\%"}, {"#", "\\#"}, {"$", "\\$"}, {"&", "\\&"},
+        {"\\", "\\backslash"}, {"a b", "a\\ b"}, {"+", "{+}"}, {"(", "{(}"}, {",", "{,}"}, {"é", "\\mbox{é}"}};
+    for (const auto & k : known) EXPECT_EQ(latex_math(k.first), k.second) << k.first;
+}
+
+TEST(Latex, PictureInTheStyleOfTheHandout)
+{
+    Machine m;
+    m.kind = Kind::NFA;
+    m.add_state(100, 100);
+    m.add_state(250, 0);
+    m.add_state(250, 200);
+    m.start = 0;
+    m.states[2].accepting = true;
+    m.edges = {{0, 1, parse_rules(m, "a")}, {1, 0, parse_rules(m, "0, 1")}, {0, 2, parse_rules(m, "~")},
+               {2, 2, parse_rules(m, "b")}, {1, 1, parse_rules(m, "c")}};
+    ArrowShapes shapes;
+    shapes[{0, 1}].bend = 30;
+    shapes[{1, 0}].bend = 14;
+    shapes[{0, 2}].right = true;
+    shapes[{0, 2}].label = 0.3;
+    shapes[{2, 2}].loop = 270;
+    shapes[{1, 1}].loop = 45;
+    EXPECT_EQ(latex_picture(m, shapes),
+              "% needs \\usepackage{tikz} and \\usetikzlibrary{arrows,automata}\n"
+              "\\begin{tikzpicture}[>=triangle 60,shorten >=1pt,node distance=2cm,auto,initial text=,\n"
+              "                    double distance=2pt]\n"
+              "\\node[state,initial]   (q_0) at (0,0)  {$q_0$};\n"
+              "\\node[state]           (q_1) at (3,2)  {$q_1$};\n"
+              "\\node[state,accepting] (q_2) at (3,-2) {$q_2$};\n"
+              "\n"
+              "\\path[->] (q_0) edge [bend left] node {$a$} (q_1)\n"
+              "          (q_1) edge [bend left=15] node {$0, 1$} (q_0)\n"
+              "          (q_0) edge node[swap,pos=0.3] {$\\epsilon$} (q_2)\n"
+              "          (q_2) edge [loop below] node {$b$} ()\n"
+              "          (q_1) edge [out=60,in=30,loop] node[above right] {$c$} ()\n"
+              ";\n"
+              "\\end{tikzpicture}\n");
+
+    const std::string document = latex_document(m, shapes);
+    EXPECT_EQ(document.find("\\documentclass{article}"), 0u);
+    EXPECT_NE(document.find("\\begin{center}\n\\begin{tikzpicture}"), std::string::npos);
+    EXPECT_EQ(document.find("resizebox"), std::string::npos);
+    m.states[1].x = 2000;                                   // wider than a page
+    EXPECT_NE(latex_document(m, shapes).find("resizebox"), std::string::npos);
+}
+
+TEST(Latex, OtherMachines)
+{
+    Machine m;
+    m.kind = Kind::PDA;
+    m.add_state(0, 0);
+    m.edges = {{0, 0, parse_rules(m, "0, Z -> XZ\n~, ~ -> ~")}};
+    std::string t = latex_picture(m, {});
+    EXPECT_NE(t.find("node[align=center] {$0, Z \\to XZ$ \\\\ $\\epsilon, \\epsilon \\to \\epsilon$} ()"),
+              std::string::npos) << t;
+
+    m.kind = Kind::TM;
+    m.edges[0].rules = parse_rules(m, "0 -> X, R");
+    t = latex_picture(m, {});
+    EXPECT_NE(t.find("[loop above] node {$0 \\to X, R$} ()"), std::string::npos) << t;
+
+    // names that TikZ cannot use, and the same name twice
+    m.states[0].name = "a, b";
+    m.add_state(100, 0);
+    m.states[1].name = "a, b";
+    t = latex_picture(m, {});
+    EXPECT_NE(t.find("(state 0)"), std::string::npos) << t;
+    EXPECT_NE(t.find("(state 1)"), std::string::npos) << t;
+
+    EXPECT_NE(latex_picture(Machine(), {}).find("\\end{tikzpicture}"), std::string::npos);     // empty
 }

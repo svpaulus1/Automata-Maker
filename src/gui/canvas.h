@@ -17,6 +17,7 @@
 #define GUI_CANVAS_H
 
 #include "bridge.h"
+#include "latex.h"
 
 #include <QGraphicsView>
 #include <QHash>
@@ -43,6 +44,9 @@ public:
 
     const core::Machine & machine() const { return machine_; }
     void setMachine(const core::Machine & m);
+    // The canvas does not show this part of the machine.
+    void setDescription(const std::string & text) { machine_.description = text; }
+    core::ArrowShapes arrowShapes() const;
 
     Mode mode() const { return mode_; }
     void setMode(Mode mode);

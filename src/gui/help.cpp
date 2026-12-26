@@ -19,8 +19,9 @@ namespace
         static const std::vector< Section > s{
             {"", "Everywhere", {
                 {"~ &nbsp;&epsilon;", "The <b>empty string</b>: no symbol at all. Type <code>~</code>; the app shows it as "
-                                      "&epsilon; (epsilon). Some textbooks write &lambda;. In NFA and PDA labels, "
-                                      "<code>eps</code> and <code>epsilon</code> work too."},
+                                      "&epsilon; (epsilon). Some textbooks write &lambda;."},
+                {"eps &nbsp;epsilon", "The same as <code>~</code>, on the arrows of an NFA or PDA. Regular expressions, "
+                                      "grammars and inputs only take <code>~</code>, because letters are symbols there."},
                 {"a &nbsp;0 &nbsp;(", "A symbol. Every character is a symbol of its own, unless you put spaces between "
                                       "the symbols: <code>id + id</code> has three."},
                 {"-&gt; &nbsp;&rarr;", "Arrow. Type <code>-&gt;</code>; the app shows it as &rarr;."},
@@ -31,8 +32,8 @@ namespace
             {"dfa", "DFA and NFA", {
                 {"", "What you type on the arrows"},
                 {"a, b", "Two moves: one that reads a and one that reads b."},
-                {"~", "NFA only: a move that reads nothing. The app shows it as &epsilon;. Leaving the label blank "
-                      "means the same."},
+                {"~ &nbsp;eps &nbsp;epsilon", "NFA only: a move that reads nothing. The app shows it as &epsilon;. "
+                                              "Leaving the label blank means the same."},
                 {"", "Steps"},
                 {"Unread", "The part of the input that has not been read yet. <code>&epsilon;</code> means that all of it has."},
                 {"waiting", "NFA with <i>One move at a time</i>: the states that still have to read the current symbol. "
@@ -87,7 +88,8 @@ namespace
                 {"", "What you type on the arrows"},
                 {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
                                    "becomes the new top."},
-                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;."},
+                {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;. You can also "
+                                   "type <code>eps</code> or <code>epsilon</code>."},
                 {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
                 {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
@@ -108,6 +110,7 @@ namespace
                 {"", "What you type on the arrows"},
                 {"0 -&gt; X, R", "On a 0: write X, then move the head to the right."},
                 {"L &nbsp;R", "Move the head one cell to the left or to the right."},
+                {"N", "Neutral: the head stays where it is. You can also type <code>S</code> (stay)."},
                 {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
                 {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},

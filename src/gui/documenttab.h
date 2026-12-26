@@ -10,6 +10,8 @@
 #include <QJsonObject>
 #include <QWidget>
 
+class QPlainTextEdit;
+
 class DocumentTab : public QWidget
 {
     Q_OBJECT
@@ -34,12 +36,16 @@ public:
 
     QString path;                               // file, empty if never saved
 
+protected:
+    // The box on the Description page, where users explain what they made.
+    static QPlainTextEdit * newDescriptionBox();
+
 signals:
     void modifiedChanged();
     // The results of the conversion buttons; the main window opens them in
     // the tab they belong to.
     void machineProduced(const core::Machine & m, const QString & input, const QString & report);
-    void regexProduced(const QString & regex, const QString & input);
+    void regexProduced(const QString & regex, const QString & input, const QString & description);
 };
 
 #endif

@@ -135,6 +135,7 @@ GrammarRun run_grammar(const Str & text, bool spaced, const Str & input)
 {
     const Cfg G = Cfg::from_string(library_grammar(text, spaced));
     GrammarRun run;
+    run.start = G.S();
     run.input = parse_word(input, automata_detail::sorted< Str >(G.Sigma()));
     const Word & w = run.input;
     if (w.size() > MAX_WORD)

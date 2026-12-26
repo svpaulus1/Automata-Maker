@@ -35,6 +35,8 @@ public:
     const core::Machine & machine() const;
     Canvas * canvas() const { return canvas_; }
     StepTable * stepTable() const { return steps_; }
+    // The drawing as LaTeX: a whole document or only the picture.
+    QString latex(bool document) const;
 
     QString typeName() const override;
     RunBar * runBar() const override { return run_; }
@@ -83,7 +85,7 @@ private:
     QCheckBox * detailed_ = nullptr;                // NFA: single moves, PDA: all branches
     QTabWidget * info_;
     StepTable * steps_;
-    QPlainTextEdit * definition_, * report_;
+    QPlainTextEdit * definition_, * description_, * report_;
 };
 
 #endif

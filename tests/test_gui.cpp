@@ -19,15 +19,17 @@
 #include <functional>
 
 #include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QDir>
 #include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
+#include <QHeaderView>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
-#include <QHeaderView>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -41,6 +43,14 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
+#include <QWheelEvent>
+
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 using core::Kind;
 
@@ -139,6 +149,24 @@ protected:
                 if (action->text() == text) { found = true; action->trigger(); }
         ASSERT_TRUE(found) << "no menu entry " << text.toStdString();
     }
+
+    static void wheel(QWidget * w, const QPoint & at, int delta)
+    {
+        QWheelEvent e(at, w->mapToGlobal(at), {}, {0, delta}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+        QApplication::sendEvent(w, &e);
+    }
+
+    static void dragIn(QWidget * w, const QPoint & from, const QPoint & to)
+    {
+        QTest::mousePress(w, Qt::LeftButton, {}, from);
+        QMouseEvent move(QEvent::MouseMove, to, w->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(w, &move);
+        QTest::mouseRelease(w, Qt::LeftButton, {}, to);
+    }
+
+    // The box on the Description page of the current tab.
+    QPlainTextEdit * description() { return window.currentTab()->findChild< QPlainTextEdit * >("description"); }
 
     // Skip to the result of running the current tab on input.
     std::string verdict(const QString & input)
@@ -800,7 +828,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "s5"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "s5"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab
@@ -836,6 +864,354 @@ TEST_F(Gui, TheEmptyStringIsNotASymbol)
     EXPECT_EQ(tab->machine().bottom, "Z");
     EXPECT_EQ(verdict("~"), "Accepted");
     EXPECT_EQ(tab->runBar()->count(), 1);
+}
+
+//-----------------------------------------------------------------------------
+// Icon, trees, tape
+//-----------------------------------------------------------------------------
+TEST_F(Gui, TheAppHasAnIcon)
+{
+    const QList< QSize > sizes = window.windowIcon().availableSizes();
+    EXPECT_TRUE(sizes.contains(QSize(16, 16)));
+    EXPECT_TRUE(sizes.contains(QSize(256, 256)));
+#ifdef Q_OS_WIN
+    // what Explorer shows for the program
+    const std::wstring app = QDir::toNativeSeparators(QString::fromUtf8(APP_FILE)).toStdWString();
+    EXPECT_EQ(ExtractIconExW(app.c_str(), -1, nullptr, nullptr, 0), 1u);
+#endif
+}
+
+TEST_F(Gui, TreesCanBeZoomedAndMoved)
+{
+    show(window.regexTab());
+    window.regexTab()->loadExample(2);
+    auto * tree = window.regexTab()->findChild< TreeView * >();
+    const QRectF whole = tree->treeRect();
+    EXPECT_TRUE(QRectF(tree->rect()).contains(whole));
+
+    // the wheel zooms, and what is under the mouse stays there
+    const QPoint at = (whole.center() + QPointF(whole.width() / 4, 0)).toPoint();
+    auto share = [&] { return (at.x() - tree->treeRect().left()) / tree->treeRect().width(); };
+    const qreal before = share();
+    wheel(tree, at, 240);
+    const QRectF zoomed = tree->treeRect();
+    EXPECT_GT(zoomed.width(), whole.width() * 1.3);
+    EXPECT_NEAR(share(), before, 0.01);
+
+    dragIn(tree, at, at + QPoint(-60, 25));
+    EXPECT_NEAR(tree->treeRect().left(), zoomed.left() - 60, 1);
+    EXPECT_NEAR(tree->treeRect().top(), zoomed.top() + 25, 1);
+    dragIn(tree, at, at + QPoint(100000, 100000));          // it cannot be lost
+    EXPECT_TRUE(tree->treeRect().intersects(tree->rect()));
+
+    QTest::mouseDClick(tree, Qt::LeftButton, {}, at);
+    EXPECT_EQ(tree->treeRect(), whole);
+    wheel(tree, at, -1200);                                 // never smaller than that
+    EXPECT_EQ(tree->treeRect(), whole);
+    for (int i = 0; i < 20; ++i) wheel(tree, at, 1200);     // nor endlessly large
+    EXPECT_LT(tree->treeRect().width(), whole.width() * 50);
+
+    // the buttons do the same
+    QList< QToolButton * > buttons = tree->findChildren< QToolButton * >();
+    ASSERT_EQ(buttons.size(), 3);
+    QTest::mouseClick(buttons[2], Qt::LeftButton);
+    EXPECT_EQ(tree->treeRect(), whole);
+    QTest::mouseClick(buttons[1], Qt::LeftButton);
+    EXPECT_NEAR(tree->treeRect().width(), whole.width() * 1.25, 1);
+    QTest::mouseClick(buttons[0], Qt::LeftButton);
+    EXPECT_NEAR(tree->treeRect().width(), whole.width(), 1);
+
+    // stepping keeps the view, another tree starts anew
+    show(window.grammarTab());
+    window.grammarTab()->loadExample(2);
+    EXPECT_EQ(verdict("id + id"), "Accepted");
+    auto * parse = window.grammarTab()->findChild< TreeView * >();
+    parse->zoom(2, parse->rect().center());
+    const QRectF view = parse->treeRect();
+    window.currentTab()->runBar()->goTo(2);
+    EXPECT_EQ(parse->treeRect(), view);
+    EXPECT_EQ(verdict("id * id"), "Accepted");
+    EXPECT_TRUE(QRectF(parse->rect()).contains(parse->treeRect()));
+}
+
+TEST_F(Gui, TheTapeCanBeScrolled)
+{
+    MachineTab * tab = window.machineTab(Kind::TM);
+    show(tab);
+    tab->loadExample(0);
+    auto * tape = tab->findChild< TapeWidget * >();
+    QScrollBar * bar = tape->scrollBar();
+    EXPECT_FALSE(bar->isVisible());
+    EXPECT_EQ(verdict("01"), "Accepted");
+    EXPECT_FALSE(bar->isVisible());                         // everything is in view
+
+    EXPECT_EQ(verdict(QString(30, '0') + QString(30, '1')), "Accepted");
+    ASSERT_TRUE(bar->isVisible());
+    EXPECT_EQ(bar->value(), bar->maximum());                // the head is at the right end
+    const QImage at_end = tape->grab().toImage();
+    wheel(tape, tape->rect().center(), 1200);
+    EXPECT_LT(bar->value(), bar->maximum());
+    EXPECT_NE(tape->grab().toImage(), at_end);
+    bar->setValue(bar->minimum());
+    const int first = bar->value();
+    dragIn(tape, {600, 30}, {500, 30});
+    EXPECT_EQ(bar->value(), first + 100);
+
+    // the next step brings the head back
+    tab->runBar()->goTo(tab->runBar()->count() - 2);
+    tab->runBar()->toEnd();
+    EXPECT_EQ(bar->value(), bar->maximum());
+    EXPECT_EQ(tape->grab().toImage(), at_end);
+
+    // the input of the other machines
+    show(window.machineTab(Kind::DFA));
+    auto * input = window.machineTab(Kind::DFA)->findChild< TapeWidget * >();
+    verdict("10010");
+    EXPECT_FALSE(input->scrollBar()->isVisible());
+    verdict(QString(100, '0'));
+    ASSERT_TRUE(input->scrollBar()->isVisible());
+    window.currentTab()->runBar()->reset();
+    EXPECT_FALSE(input->scrollBar()->isVisible());
+}
+
+TEST_F(Gui, HeadsCanStay)
+{
+    Canvas * c = blank(Kind::TM);
+    MachineTab * tab = window.machineTab(Kind::TM);
+    drop(c, {200, 200}, "state");
+    drop(c, {420, 200}, "accepting");
+    drag(c, c->statePoint(0, true), c->statePoint(1));
+    type(c, "a -> b, S");
+    EXPECT_EQ(label(c, 0, 1), "a → b, N");
+
+    // older versions of the app must not read N as R
+    EXPECT_EQ(tab->save()["version"].toInt(), 2);
+    QTemporaryDir dir;
+    const QString path = dir.filePath("n.automaton");
+    QString error;
+    ASSERT_TRUE(window.writeFile(tab, path, &error)) << error.toStdString();
+    tab->loadExample(0);
+    EXPECT_FALSE(tab->save().contains("version"));
+    ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
+    EXPECT_EQ(label(c, 0, 1), "a → b, N");
+
+    EXPECT_EQ(verdict("a"), "Accepted");
+    EXPECT_EQ(tab->runBar()->count(), 2);
+}
+
+TEST_F(Gui, CykCellsExplainThemselves)
+{
+    show(window.grammarTab());
+    window.grammarTab()->loadExample(0);                    // S -> aSb | ~
+    auto hint = [&](int row, int column)
+    {
+        return window.grammarTab()->findChild< QTableWidget * >("cyk")->item(row, column)->toolTip().toStdString();
+    };
+    EXPECT_EQ(verdict("aabb"), "Accepted");
+    EXPECT_EQ(hint(0, 1), "Part: a  (symbol 2)\nNo variable generates it.");
+    EXPECT_NE(hint(1, 1).find("Part: ab  (symbols 2 to 3)\nGenerated by: S"), std::string::npos) << hint(1, 1);
+    EXPECT_EQ(hint(1, 0), "Part: aa  (symbols 1 to 2)\nNo variable generates it.");
+    EXPECT_NE(hint(3, 0).find("Part: aabb  (the whole input)"), std::string::npos);
+    EXPECT_NE(hint(3, 0).find("one of them, so the input is accepted."), std::string::npos) << hint(3, 0);
+    EXPECT_EQ(hint(3, 1), "");                              // not part of the table
+
+    // the text comes up anywhere in a cell, and moving on changes it
+    auto * table = window.grammarTab()->findChild< QTableWidget * >("cyk");
+    EXPECT_EQ(table->toolTip(), "");
+    for (auto * t : window.grammarTab()->findChildren< QTabWidget * >())
+        for (int i = 0; i < t->count(); ++i)
+            if (t->tabText(i) == "CYK table") t->setCurrentIndex(i);
+    QCoreApplication::processEvents();
+    for (int column : {0, 1})
+    {
+        const QRect cell = table->visualItemRect(table->item(1, column));
+        for (const QPoint & p : {cell.topLeft() + QPoint(1, 1), cell.center(), cell.bottomRight() - QPoint(2, 2)})
+        {
+            QHelpEvent e(QEvent::ToolTip, p, table->viewport()->mapToGlobal(p));
+            QApplication::sendEvent(table->viewport(), &e);
+            EXPECT_EQ(QToolTip::text().toStdString(), hint(1, column));
+        }
+    }
+    QToolTip::hideText();
+
+    EXPECT_EQ(verdict("aab"), "Rejected");
+    EXPECT_NE(hint(2, 0).find("so the input is rejected."), std::string::npos) << hint(2, 0);
+}
+
+//-----------------------------------------------------------------------------
+// LaTeX and descriptions
+//-----------------------------------------------------------------------------
+TEST_F(Gui, DrawingsCanBeExportedToLatex)
+{
+    show(window.machineTab(Kind::DFA));
+    window.machineTab(Kind::DFA)->loadExample(3);
+    QTemporaryDir dir;
+    MainWindow::setDefaultFolder(dir.path());
+    menu("&Export to LaTeX...", [&](QDialog * d)
+    {
+        EXPECT_EQ(static_cast< QFileDialog * >(d)->directory(), QDir(dir.path()));
+        static_cast< QDialog * >(d)->accept();
+    });
+    QFile f(dir.filePath("dfa.tex"));
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(f.readAll());
+    EXPECT_TRUE(text.startsWith("\\documentclass"));
+    EXPECT_EQ(text.count("\\node["), 6);
+    EXPECT_EQ(text.count(" edge "), 12 - 1);                // F has one arrow with two symbols
+    EXPECT_TRUE(text.contains("[loop below] node {$0, 1$}")) << text.toStdString();
+    EXPECT_TRUE(text.contains("(D) edge [bend left")) << text.toStdString();
+    // an existing file is not replaced without asking, also if the name was typed without .tex
+    ASSERT_TRUE(f.isOpen());
+    f.close();
+    show(window.machineTab(Kind::NFA));
+    menu("&Export to LaTeX...", [&](QDialog * d)
+    {
+        d->findChild< QLineEdit * >("fileNameEdit")->setText("dfa");
+        QTimer::singleShot(0, [&]
+        {
+            auto * question = qobject_cast< QMessageBox * >(QApplication::activeModalWidget());
+            ASSERT_TRUE(question);
+            EXPECT_TRUE(question->text().contains("dfa.tex"));
+            question->button(QMessageBox::No)->click();
+        });
+        static_cast< QDialog * >(d)->accept();
+    });
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QString::fromUtf8(f.readAll()), text);
+    QSettings().clear();
+    show(window.machineTab(Kind::DFA));
+
+    // the export does not change the document
+    EXPECT_FALSE(window.currentTab()->isModified());
+    EXPECT_TRUE(window.currentTab()->path.isEmpty());
+
+    auto copy = [&]
+    {
+        for (QAction * m : window.menuBar()->actions())
+            for (QAction * a : m->menu()->actions())
+                if (a->text() == "&Copy the drawing as LaTeX") return a;
+        return static_cast< QAction * >(nullptr);
+    }();
+    ASSERT_TRUE(copy);
+    copy->trigger();
+    const QString picture = QApplication::clipboard()->text();
+    EXPECT_FALSE(picture.contains("documentclass"));
+    EXPECT_TRUE(text.contains(picture.mid(picture.indexOf("\\begin"))));
+
+    show(window.regexTab());                                // no drawing here
+    EXPECT_FALSE(copy->isEnabled());
+    show(window.machineTab(Kind::TM));
+    EXPECT_TRUE(copy->isEnabled());
+}
+
+TEST_F(Gui, ArrowsKeepTheirShapeInLatex)
+{
+    Canvas * c = blank(Kind::DFA);
+    drop(c, {200, 250}, "state");
+    drop(c, {420, 250}, "state");
+    drag(c, c->statePoint(0, true), c->statePoint(1));
+    type(c, "a");
+    EXPECT_EQ(c->arrowShapes()[std::make_pair(0, 1)].bend, 0);
+    drag(c, c->statePoint(1, true), c->statePoint(0));
+    type(c, "b");
+    const auto shapes = c->arrowShapes();
+    // both to the left of their way, as in the picture
+    EXPECT_GT(shapes.at({0, 1}).bend, 10);
+    EXPECT_LT(shapes.at({0, 1}).bend, 45);
+    EXPECT_NEAR(shapes.at({0, 1}).bend, shapes.at({1, 0}).bend, 0.1);
+    EXPECT_LT(c->edgePoint(0, 1).y(), c->statePoint(0).y());
+}
+
+TEST_F(Gui, DescriptionsAreSavedAndUndone)
+{
+    MachineTab * tab = window.machineTab(Kind::DFA);
+    show(tab);
+    tab->loadExample(1);
+    QPlainTextEdit * box = description();
+    ASSERT_TRUE(box);
+    EXPECT_TRUE(box->isVisible());                          // examples open with it
+    EXPECT_TRUE(box->toPlainText().contains("even number"));
+    EXPECT_FALSE(tab->isModified());
+
+    // writing one is a single change, and does not disturb a run
+    const QString before = box->toPlainText();
+    EXPECT_EQ(verdict("aa"), "Accepted");
+    EXPECT_FALSE(box->isVisible());                         // the steps are in front now
+    box->selectAll();
+    QTest::keyClicks(box, "My first machine");
+    EXPECT_TRUE(tab->isModified());
+    EXPECT_EQ(tab->machine().description, "My first machine");
+    EXPECT_EQ(tab->runBar()->verdictText().toStdString(), "Accepted");
+    tab->undo();
+    EXPECT_EQ(box->toPlainText(), before);
+    EXPECT_FALSE(tab->isModified());
+    tab->redo();
+    EXPECT_EQ(box->toPlainText(), "My first machine");
+
+    // a change of the drawing in between keeps it
+    canvas(Kind::DFA)->addStateInView(false);
+    EXPECT_EQ(tab->machine().description, "My first machine");
+    tab->undo();
+    EXPECT_EQ(box->toPlainText(), "My first machine");
+    press("Complement");
+    EXPECT_EQ(box->toPlainText(), "The opposite of this machine:\nMy first machine");
+    tab->undo();
+    EXPECT_EQ(box->toPlainText(), "My first machine");
+
+    // loading the same example again starts from the beginning
+    tab->loadExample(1);
+    EXPECT_EQ(verdict("aa"), "Accepted");
+    tab->loadExample(1);
+    EXPECT_TRUE(box->isVisible());
+    EXPECT_EQ(tab->runBar()->verdictText().toStdString(), "");
+    box->selectAll();
+    QTest::keyClicks(box, "My first machine");
+
+    // files, new documents
+    QTemporaryDir dir;
+    const QString path = dir.filePath("d.automaton");
+    QString error;
+    ASSERT_TRUE(window.writeFile(tab, path, &error)) << error.toStdString();
+    EXPECT_FALSE(tab->isModified());
+    tab->newDocument();
+    EXPECT_EQ(box->toPlainText(), "");
+    EXPECT_FALSE(tab->isModified());
+    ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
+    EXPECT_EQ(box->toPlainText(), "My first machine");
+    EXPECT_FALSE(tab->isModified());
+}
+
+TEST_F(Gui, DescriptionsOfRegexesAndGrammars)
+{
+    for (DocumentTab * tab : {static_cast< DocumentTab * >(window.regexTab()),
+                              static_cast< DocumentTab * >(window.grammarTab())})
+    {
+        show(tab);
+        tab->loadExample(0);
+        QPlainTextEdit * box = description();
+        ASSERT_TRUE(box);
+        EXPECT_TRUE(box->isVisible());
+        EXPECT_GT(box->toPlainText().size(), 20);
+        EXPECT_FALSE(tab->isModified());
+        tab->runBar()->toEnd();
+        EXPECT_FALSE(box->isVisible());
+        QTest::keyClicks(box, "Note. ");
+        EXPECT_TRUE(tab->isModified());
+        EXPECT_TRUE(tab->save()["description"].toString().startsWith("Note. "));
+        tab->setSaved();
+        EXPECT_FALSE(tab->isModified());
+    }
+
+    // conversions take it along
+    press("To PDA");
+    ASSERT_EQ(window.currentTab(), window.machineTab(Kind::PDA));
+    EXPECT_TRUE(description()->toPlainText().startsWith("Note. "));
+    show(window.regexTab());
+    press("To minimal DFA");
+    EXPECT_TRUE(description()->toPlainText().startsWith("Note. "));
+    press("To regex");
+    ASSERT_EQ(window.currentTab(), window.regexTab());
+    EXPECT_TRUE(description()->toPlainText().startsWith("Note. "));
 }
 
 int main(int argc, char * argv[])

@@ -1,7 +1,9 @@
 #include "tape.h"
 #include "theme.h"
 
+#include <QCoreApplication>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollArea>
@@ -63,7 +65,19 @@ namespace
 //=============================================================================
 TapeWidget::TapeWidget(QWidget * parent) : QWidget(parent)
 {
-    setFixedHeight(100);
+    setFixedHeight(106);
+    bar_ = new QScrollBar(Qt::Horizontal, this);
+    bar_->setObjectName("tape");
+    bar_->setSingleStep(CELL);
+    bar_->hide();
+    connect(bar_, &QScrollBar::valueChanged, this, [this](int value)
+    {
+        slide_.stop();
+        shown_ = head_;
+        scrolled_ = true;
+        middle_ = qreal(value) / CELL;
+        update();
+    });
     slide_.setEasingCurve(QEasingCurve::InOutQuad);
     connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant & v)
     {
@@ -76,6 +90,7 @@ void TapeWidget::moveHead(long head, int msec)
 {
     slide_.stop();
     head_ = head;
+    scrolled_ = false;
     if (msec <= 0 || std::abs(shown_ - head) > 1.5) shown_ = head;
     else
     {
@@ -84,8 +99,58 @@ void TapeWidget::moveHead(long head, int msec)
         slide_.setDuration(msec);
         slide_.start();
     }
+    updateBar();
     update();
 }
+
+std::pair< qreal, qreal > TapeWidget::range() const
+{
+    const qreal half = width() / 2.0 / CELL;
+    qreal low = half - 16.0 / CELL - 0.5, high = cells_.size() + 0.5 + 16.0 / CELL - half;
+    if (!machine_) return {low, std::max(low, high)};
+    // the tape has no ends, but there are only blanks beyond the written part
+    low = std::min< long >(origin_, head_) + low;
+    high = std::max< long >(origin_ + cells_.size(), head_ + 1) - 1 + 0.5 + 16.0 / CELL - half;
+    return {std::min< qreal >(low, head_), std::max< qreal >(high, head_)};
+}
+
+void TapeWidget::updateBar()
+{
+    const auto r = range();
+    const QSignalBlocker quiet(bar_);
+    bar_->setRange(int(std::floor(r.first * CELL)), int(std::ceil(r.second * CELL)));
+    bar_->setPageStep(width());
+    bar_->setValue(int(std::lround((scrolled_ ? middle_ : qreal(head_)) * CELL)));
+    bar_->setVisible(!cells_.isEmpty() && r.second - r.first > 0.05);
+    setCursor(bar_->isVisibleTo(this) ? Qt::OpenHandCursor : Qt::ArrowCursor);
+}
+
+void TapeWidget::resizeEvent(QResizeEvent *)
+{
+    bar_->setGeometry(12, height() - 11, width() - 24, 10);
+    updateBar();
+}
+
+void TapeWidget::wheelEvent(QWheelEvent * e)
+{
+    if (bar_->isVisible()) QCoreApplication::sendEvent(bar_, e);
+}
+
+void TapeWidget::mousePressEvent(QMouseEvent * e)
+{
+    drag_ = int(e->position().x());
+    if (bar_->isVisible()) setCursor(Qt::ClosedHandCursor);
+}
+
+void TapeWidget::mouseMoveEvent(QMouseEvent * e)
+{
+    if (!(e->buttons() & Qt::LeftButton) || !bar_->isVisible()) return;
+    const int x = int(e->position().x());
+    bar_->setValue(bar_->value() - (x - drag_));
+    drag_ = x;
+}
+
+void TapeWidget::mouseReleaseEvent(QMouseEvent *) { updateBar(); }
 
 void TapeWidget::showInput(const QStringList & symbols, int consumed, const QString & state, int msec)
 {
@@ -109,7 +174,7 @@ void TapeWidget::showTape(const QStringList & cells, long origin, long head, con
                           const QString & state, int msec)
 {
     // the only cell a move can change is the one the head was on
-    const bool follows = machine_ && std::abs(head - head_) == 1;
+    const bool follows = machine_ && std::abs(head - head_) <= 1;
     const QString before = cell(head_);
     const long at = head_;
     machine_ = true;
@@ -133,6 +198,8 @@ void TapeWidget::clear()
     has_written_ = false;
     head_ = origin_ = 0;
     shown_ = 0;
+    scrolled_ = false;
+    updateBar();
     update();
 }
 
@@ -148,14 +215,10 @@ void TapeWidget::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
 
     // x of the left side of cell 0
-    qreal left;
-    if (machine_) left = width() / 2.0 - (shown_ + 0.5) * CELL;
-    else
-    {
-        const qreal total = (cells_.size() + 1) * CELL;
-        left = total <= width() - 32 ? 16
-               : std::clamp(width() / 2.0 - (shown_ + 0.5) * CELL, width() - 16 - total, 16.0);
-    }
+    const auto r = range();
+    const qreal middle = scrolled_ ? std::clamp(middle_, r.first, r.second)
+                         : machine_ ? shown_ : std::clamp(shown_, r.first, r.second);
+    const qreal left = width() / 2.0 - (middle + 0.5) * CELL;
 
     if (!machine_ && cells_.isEmpty())
     {
@@ -170,7 +233,7 @@ void TapeWidget::paintEvent(QPaintEvent *)
     {
         const QString s = cell(i);
         if (s.isNull()) continue;
-        const QRectF r(left + i * CELL, TOP, CELL, CELL);
+        const QRectF box(left + i * CELL, TOP, CELL, CELL);
         const bool current = heads_.isEmpty() ? i == head_ : heads_.contains(int(i));
         const bool read = !machine_ && i < (heads_.isEmpty() ? head_ : heads_.firstKey());
         QColor fill = theme::PAPER;
@@ -179,19 +242,21 @@ void TapeWidget::paintEvent(QPaintEvent *)
         if (current) fill = theme::ACTIVE;
         p.setPen(QPen(theme::BORDER, 1));
         p.setBrush(fill);
-        p.drawRect(r);
+        p.drawRect(box);
         const bool pale = !current && (read || (machine_ && s == blank_));
         p.setPen(pale ? theme::FAINT : theme::INK);
-        draw_text(p, r, s, 13);
+        draw_text(p, box, s, 13);
     }
 
     // a head with some text on it
     QFont f = font();
     f.setBold(true);
     p.setFont(f);
-    auto draw_head = [&](qreal at, const QString & text, qreal pad)
+    auto draw_head = [&](qreal at, const QString & name, qreal pad)
     {
         const qreal x = left + (at + 0.5) * CELL, y = TOP + CELL + 4;
+        const bool before = x < 0, after = x > width();         // out of view: only the way to it
+        const QString text = before ? "◂ " + name : after ? name + " ▸" : name;
         const qreal w = std::min(QFontMetricsF(f).horizontalAdvance(text) + 2 * pad + 4, width() - 8.0);
         QRectF tag(x - w / 2, y + 9, w, 24);
         tag.moveLeft(std::clamp(tag.left(), 4.0, std::max(4.0, width() - w - 4)));
@@ -202,7 +267,7 @@ void TapeWidget::paintEvent(QPaintEvent *)
         head.closeSubpath();
         p.setPen(Qt::NoPen);
         p.setBrush(theme::INK);
-        p.drawPath(head);
+        if (!before && !after) p.drawPath(head);
         p.drawRoundedRect(tag, 6, 6);
         p.setPen(theme::PAPER);
         p.drawText(tag.adjusted(pad, 0, -pad, 0), Qt::AlignCenter,

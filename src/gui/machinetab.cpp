@@ -138,7 +138,23 @@ public:
     void undo() override { tab_->apply(before_); }
     void redo() override { tab_->apply(after_); }
 
+    // typing a description is one change, not one for every letter
+    int id() const override { return onlyDescription() ? 1 : -1; }
+    bool mergeWith(const QUndoCommand * next) override
+    {
+        after_ = static_cast< const Change * >(next)->after_;
+        setObsolete(before_ == after_);
+        return true;
+    }
+
 private:
+    bool onlyDescription() const
+    {
+        core::Machine m = before_;
+        m.description = after_.description;
+        return m == after_;
+    }
+
     MachineTab * tab_;
     core::Machine before_, after_;
 };
@@ -287,7 +303,10 @@ QWidget * MachineTab::buildSide()
         };
     };
     auto to_regex = [this]
-    { emit regexProduced(qs(core::fa_to_regex(canvas_->machine())), run_->input()); };
+    {
+        emit regexProduced(qs(core::fa_to_regex(canvas_->machine())), run_->input(),
+                           description_->toPlainText());
+    };
 
     if (kind_ == Kind::DFA)
     {
@@ -381,8 +400,15 @@ QWidget * MachineTab::buildSide()
     report_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     info_->addTab(steps_page, tr("Steps"));
     info_->addTab(definition_, tr("Definition"));
+    info_->addTab(description_ = newDescriptionBox(), tr("Description"));
     info_->addTab(report_, tr("Conversion"));
-    info_->setTabVisible(2, false);
+    info_->setTabVisible(info_->indexOf(report_), false);
+    connect(description_, &QPlainTextEdit::textChanged, this, [this]
+    {
+        core::Machine m = canvas_->machine();
+        m.description = description_->toPlainText().toStdString();
+        push(m, tr("Edit description"));
+    });
     box->addWidget(info_, 1);
     return side;
 }
@@ -392,8 +418,23 @@ QWidget * MachineTab::buildSide()
 //=============================================================================
 const core::Machine & MachineTab::machine() const { return canvas_->machine(); }
 
+QString MachineTab::latex(bool document) const
+{
+    const core::ArrowShapes shapes = canvas_->arrowShapes();
+    return qs(document ? core::latex_document(machine(), shapes) : core::latex_picture(machine(), shapes));
+}
+
 void MachineTab::apply(const core::Machine & m)
 {
+    canvas_->setDescription(m.description);
+    if (description_->toPlainText() != qs(m.description))
+    {
+        const QSignalBlocker quiet(description_);
+        description_->setPlainText(qs(m.description));
+    }
+    current_.description = m.description;
+    if (current_ == m) return;                  // nothing else changed
+
     // Moving states around does not change what the machine does, so a run
     // that is being looked at can stay.
     core::Machine old = current_;
@@ -455,9 +496,11 @@ void MachineTab::start(const core::Machine & m, const QString & input)
 {
     undo_.clear();
     apply(m);
+    run_->reset();                              // even if it is the same machine again
     canvas_->fit();
     run_->setInput(input);
-    info_->setTabVisible(2, false);
+    info_->setTabVisible(info_->indexOf(report_), false);
+    info_->setCurrentIndex(m.description.empty() ? 0 : info_->indexOf(description_));
 }
 
 void MachineTab::replaceMachine(const core::Machine & m, const QString & input, const QString & report)
@@ -466,8 +509,8 @@ void MachineTab::replaceMachine(const core::Machine & m, const QString & input, 
     canvas_->fit();
     if (run_->input() != input) run_->setInput(input);
     report_->setPlainText(report);
-    info_->setTabVisible(2, !report.isEmpty());
-    if (!report.isEmpty()) info_->setCurrentIndex(2);
+    info_->setTabVisible(info_->indexOf(report_), !report.isEmpty());
+    if (!report.isEmpty()) info_->setCurrentWidget(report_);
 }
 
 void MachineTab::settingsEdited()

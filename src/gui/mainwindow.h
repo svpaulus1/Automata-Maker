@@ -50,8 +50,10 @@ private:
     void updateTitle();
     void newDocument();
     void open();
+    void exportLatex();
     void chooseFolder();
     void showSymbols();
+    QString askName(const QString & title, const QString & proposal, const QString & filter, const QString & suffix);
     bool save(DocumentTab * tab, bool ask_name);
     bool mayDiscard(DocumentTab * tab);         // offers to save changes
 
@@ -60,6 +62,7 @@ private:
     RegexTab * regex_;
     GrammarTab * grammar_;
     QStringList titles_;
+    QAction * export_ = nullptr, * copy_ = nullptr;         // only for drawings
     QToolButton * symbols_button_;
     SymbolHelp * symbols_ = nullptr;            // made when it is first opened
 };

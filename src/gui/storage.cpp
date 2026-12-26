@@ -36,6 +36,7 @@ namespace
 QJsonObject storage::to_json(const core::Machine & m)
 {
     QJsonArray states, edges;
+    bool stays = false;
     for (const core::State & s : m.states)
         states.append(QJsonObject{{"id", s.id}, {"name", q(s.name)}, {"accepting", s.accepting},
                                   {"x", s.x}, {"y", s.y}});
@@ -47,6 +48,7 @@ QJsonObject storage::to_json(const core::Machine & m)
             QJsonObject move{{"read", q(r.read)}};
             if (m.kind == Kind::PDA) { move["pop"] = q(r.pop); move["push"] = array(r.push); }
             if (m.kind == Kind::TM) { move["write"] = q(r.write); move["move"] = QString(QChar(r.move)); }
+            stays = stays || (m.kind == Kind::TM && r.move == 'N');
             moves.append(move);
         }
         edges.append(QJsonObject{{"from", e.from}, {"to", e.to}, {"moves", moves}});
@@ -58,6 +60,8 @@ QJsonObject storage::to_json(const core::Machine & m)
         o["acceptBy"] = m.empty_stack ? "empty stack" : "final state";
     }
     if (m.kind == Kind::TM) o["blank"] = q(m.blank);
+    if (!m.description.empty()) o["description"] = q(m.description);
+    if (stays) o["version"] = 2;                // version 0.2 of the app would read N as R
     return o;
 }
 
@@ -72,6 +76,7 @@ core::Machine storage::from_json(Kind kind, const QJsonObject & o)
     m.bottom = symbol(o, "stackStart", "Z");
     m.empty_stack = o["acceptBy"].toString() == "empty stack";
     m.blank = symbol(o, "blank", "B");
+    m.description = o["description"].toString().toStdString();
 
     std::set< int > ids;
     for (const QJsonValue & v : o["states"].toArray())
@@ -103,7 +108,8 @@ core::Machine storage::from_json(Kind kind, const QJsonObject & o)
             if (kind == Kind::TM)
             {
                 r.write = w["write"].toString().toStdString();
-                r.move = w["move"].toString() == "L" ? 'L' : 'R';
+                const QString move = w["move"].toString();
+                r.move = move == "L" ? 'L' : move == "N" ? 'N' : 'R';
             }
             const bool needs_read = kind == Kind::DFA || kind == Kind::TM;
             if ((needs_read && r.read.empty()) || (kind == Kind::TM && r.write.empty()))

@@ -1,6 +1,7 @@
 #include "theme.h"
 
 #include <QFontDatabase>
+#include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -56,6 +57,7 @@ void apply(QApplication & app)
 {
     // One look on every platform, light regardless of the system setting.
     app.setStyle(QStyleFactory::create("Fusion"));
+    app.setWindowIcon(QIcon(":/automata-maker.ico"));
     QPalette p;
     p.setColor(QPalette::Window, PANEL);
     p.setColor(QPalette::WindowText, INK);
@@ -84,6 +86,7 @@ void apply(QApplication & app)
         QPushButton, QToolButton { padding: 5px 10px; border: 1px solid #d3d9e0; border-radius: 6px;
                                    background: #ffffff; }
         QToolButton#symbols { padding: 3px 10px; }
+        QToolButton#small { padding: 1px 7px; }
         QPushButton:hover, QToolButton:hover { border-color: #1f6f8b; }
         QPushButton:pressed, QToolButton:pressed, QToolButton:checked
             { background: #d9ebf1; border-color: #1f6f8b; }
@@ -103,6 +106,11 @@ void apply(QApplication & app)
         QPlainTextEdit#detail { background: #f3f5f8; }
         QToolTip { color: #ffffff; background: #1c2733; border: 1px solid #1c2733; padding: 3px; }
         QSplitter::handle { background: transparent; }
+        QScrollBar#tape { background: #e6eaef; border: none; border-radius: 5px; height: 10px; }
+        QScrollBar#tape::handle { background: #9aa7b4; border-radius: 5px; min-width: 40px; }
+        QScrollBar#tape::handle:hover { background: #1f6f8b; }
+        QScrollBar#tape::add-line, QScrollBar#tape::sub-line { width: 0; }
+        QScrollBar#tape::add-page, QScrollBar#tape::sub-page { background: transparent; }
         QLabel#heading { color: #667483; font-weight: 600; }
         QLabel#hint { color: #667483; }
     )");

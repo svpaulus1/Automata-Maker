@@ -289,6 +289,7 @@ public:
     std::vector< QPointF > points;              // 25 points along the path
     QPolygonF head;
     QRectF label;
+    core::ArrowShape form;                      // the same in TikZ's terms
 
 private:
     QStringList lines;
@@ -449,6 +450,13 @@ void Canvas::setMachine(const core::Machine & m)
     sync();
 }
 
+core::ArrowShapes Canvas::arrowShapes() const
+{
+    core::ArrowShapes shapes;
+    for (const EdgeItem * e : edges_) shapes[{e->from, e->to}] = e->form;
+    return shapes;
+}
+
 void Canvas::setMode(Mode mode)
 {
     if (mode_ == mode) return;
@@ -536,6 +544,7 @@ void Canvas::routeLoop(EdgeItem * item)
     QPainterPath path(p);
     path.cubicTo(p + out * 50 - side * 22, q + out * 50 + side * 22, q);
     item->setCurve(path);
+    item->form.loop = (360 - best * 45) % 360;             // y points down here
 }
 
 // Try a few places along the curve and keep the one that covers the least.
@@ -567,7 +576,11 @@ void Canvas::placeLabel(EdgeItem * item)
                     if (wide.contains(e->points[k]) || wide.contains((e->points[k] + e->points[k + 1]) / 2))
                         cost += 8;
             }
-            if (cost < best_cost) { best_cost = cost; best = r; }
+            if (cost >= best_cost) continue;
+            best_cost = cost;
+            best = r;
+            item->form.label = i / 24.0;
+            item->form.right = side < 0;
         }
     item->setLabel(best);
 }
@@ -600,6 +613,8 @@ void Canvas::routeEdge(EdgeItem * item)
         if (opposite && extra < 0) continue;
         if (!blocked(bend + extra)) { bend += extra; break; }
     }
+    const QPointF chord = B - A;
+    item->form.bend = std::atan2(2 * bend, std::max(1.0, std::hypot(chord.x(), chord.y()))) * 180 / PI;
 
     // cut the curve where it leaves a and enters b
     auto cut = [&](const StateItem * s, qreal in, qreal out, qreal gap)
@@ -945,10 +960,10 @@ void Canvas::editEdge(int from, int to)
     switch (machine_.kind)
     {
         case Kind::DFA: hint = tr("Symbols, e.g.  a, b\nEnter saves, Esc cancels"); break;
-        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ for ε (read nothing).\nEnter saves, Esc cancels"); break;
+        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ or eps for ε (read nothing).\nEnter saves, Esc cancels"); break;
         case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
-                                  "Type ~ for ε (nothing). Shift+Enter for another move."); break;
-        case Kind::TM:  hint = tr("read -> write, L or R   e.g.  0 -> X, R\n"
+                                  "Type ~ or eps for ε (nothing). Shift+Enter for another move."); break;
+        case Kind::TM:  hint = tr("read -> write, L, R or N (stay)   e.g.  0 -> X, R\n"
                                   "Blank is %1. Shift+Enter for another move.")
                                    .arg(QString::fromStdString(machine_.blank)); break;
     }

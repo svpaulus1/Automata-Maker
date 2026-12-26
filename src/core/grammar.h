@@ -53,6 +53,7 @@ namespace core
     {
         bool accepted = false;
         std::string summary;
+        std::string start;                      // the start variable
         std::vector< std::string > input;
         Derivation leftmost, rightmost;         // empty if rejected
         // cyk[len - 1][i] = variables that derive the len symbols from i on

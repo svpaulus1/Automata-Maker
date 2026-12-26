@@ -1,14 +1,41 @@
 #include "treeview.h"
 #include "theme.h"
 
+#include <QHBoxLayout>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QToolButton>
+#include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+
+namespace
+{
+    const qreal MAX_SCALE = 4;
+}
 
 TreeView::TreeView(const QString & empty_text, QWidget * parent)
     : QWidget(parent), empty_text_(empty_text)
 {
+    buttons_ = new QWidget(this);
+    auto * row = new QHBoxLayout(buttons_);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(4);
+    auto button = [&](const QString & text, const QString & tip, std::function< void() > action)
+    {
+        auto * b = new QToolButton;
+        b->setObjectName("small");
+        b->setText(text);
+        b->setToolTip(tip);
+        connect(b, &QToolButton::clicked, this, action);
+        row->addWidget(b);
+    };
+    button("−", tr("Zoom out (mouse wheel)"), [this] { zoom(1 / 1.25, rect().center()); });
+    button("+", tr("Zoom in (mouse wheel)"), [this] { zoom(1.25, rect().center()); });
+    button(tr("Fit"), tr("Show the whole tree (double-click)"), [this] { fit(); });
+    buttons_->hide();
 }
 
 void TreeView::setTree(const core::Tree & tree)
@@ -16,7 +43,8 @@ void TreeView::setTree(const core::Tree & tree)
     tree_ = tree;
     step_ = next_ = -1;
     layoutTree();
-    update();
+    buttons_->setVisible(!tree_.empty());
+    fit();
 }
 
 void TreeView::setStep(int step, int next)
@@ -62,6 +90,81 @@ void TreeView::layoutTree()
     place(0, 0);
 }
 
+//-----------------------------------------------------------------------------
+// Zooming and moving
+//-----------------------------------------------------------------------------
+qreal TreeView::fitScale() const
+{
+    return std::min({1.3, (width() - 40) / bounds_.width(), (height() - 40) / bounds_.height()});
+}
+
+QTransform TreeView::view() const
+{
+    const qreal s = fitScale();
+    QTransform t;
+    t.translate(rect().center().x() + pan_.x(), std::max(20.0, (height() - bounds_.height() * s) / 2) + pan_.y());
+    t.scale(s * zoom_, s * zoom_);
+    t.translate(-bounds_.center().x(), -bounds_.top());
+    return t;
+}
+
+QRectF TreeView::treeRect() const { return view().mapRect(bounds_); }
+
+void TreeView::setView(qreal zoom, const QPointF & pan)
+{
+    if (tree_.empty()) return;
+    zoom_ = std::clamp(zoom, 1.0, std::max(1.0, MAX_SCALE / fitScale()));
+    pan_ = zoom_ > 1 ? pan : QPointF();
+    if (zoom_ > 1)                              // some of the tree stays in the middle
+    {
+        const QRectF r = treeRect();
+        const QPointF c = rect().center();
+        pan_ += QPointF(c.x() - std::clamp(c.x(), r.left(), r.right()), c.y() - std::clamp(c.y(), r.top(), r.bottom()));
+    }
+    setCursor(zoom_ > 1 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    update();
+}
+
+void TreeView::zoom(qreal factor, const QPointF & at)
+{
+    if (tree_.empty()) return;
+    const QPointF point = view().inverted().map(at);
+    setView(zoom_ * factor, pan_);
+    setView(zoom_, pan_ + at - view().map(point));
+}
+
+void TreeView::fit()
+{
+    setView(1, QPointF());
+    update();
+}
+
+void TreeView::resizeEvent(QResizeEvent *)
+{
+    buttons_->adjustSize();
+    buttons_->move(width() - buttons_->width() - 8, 8);
+    setView(zoom_, pan_);
+}
+
+void TreeView::wheelEvent(QWheelEvent * e) { zoom(std::pow(1.0015, e->angleDelta().y()), e->position()); }
+
+void TreeView::mousePressEvent(QMouseEvent * e)
+{
+    drag_ = e->position();
+    if (zoom_ > 1) setCursor(Qt::ClosedHandCursor);
+}
+
+void TreeView::mouseMoveEvent(QMouseEvent * e)
+{
+    if (!(e->buttons() & (Qt::LeftButton | Qt::MiddleButton)) || zoom_ <= 1) return;
+    setView(zoom_, pan_ + e->position() - drag_);
+    setCursor(Qt::ClosedHandCursor);
+    drag_ = e->position();
+}
+
+void TreeView::mouseReleaseEvent(QMouseEvent *) { setView(zoom_, pan_); }
+void TreeView::mouseDoubleClickEvent(QMouseEvent *) { fit(); }
+
 void TreeView::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
@@ -76,10 +179,8 @@ void TreeView::paintEvent(QPaintEvent *)
         return;
     }
 
-    const qreal s = std::min({1.3, (width() - 40) / bounds_.width(), (height() - 40) / bounds_.height()});
-    p.translate(rect().center().x(), std::max(20.0, (height() - bounds_.height() * s) / 2));
-    p.scale(s, s);
-    p.translate(-bounds_.center().x(), -bounds_.top());
+    p.setClipRect(rect().adjusted(1, 1, -1, -1));
+    p.setTransform(view(), true);
 
     auto visible = [&](int id) { return step_ < 0 || tree_[id].step <= step_; };
     for (std::size_t i = 1; i < tree_.size(); ++i)
