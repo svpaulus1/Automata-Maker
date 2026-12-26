@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
 # The version of the app: Help > About and the name of the package use it too.
 project(AutomataMaker VERSION 0.2.0 LANGUAGES CXX)
+if(WIN32)
+    enable_language(RC)                         # for the icon
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +38,7 @@ add_library(core STATIC
     src/core/bridge.cpp     src/core/bridge.h
     src/core/examples.cpp   src/core/examples.h
     src/core/grammar.cpp    src/core/grammar.h
+    src/core/latex.cpp      src/core/latex.h
     src/core/layout.cpp     src/core/layout.h
     src/core/model.cpp      src/core/model.h)
 target_include_directories(core PUBLIC src/core)
@@ -48,7 +52,7 @@ set(CMAKE_AUTOMOC ON)
 
 add_library(gui STATIC
     src/gui/canvas.cpp      src/gui/canvas.h
-    src/gui/documenttab.h
+    src/gui/documenttab.cpp src/gui/documenttab.h
     src/gui/grammartab.cpp  src/gui/grammartab.h
     src/gui/help.cpp        src/gui/help.h
     src/gui/machinetab.cpp  src/gui/machinetab.h
@@ -63,6 +67,7 @@ add_library(gui STATIC
 target_include_directories(gui PUBLIC src/gui)
 target_link_libraries(gui PUBLIC core Qt6::Widgets)
 target_compile_definitions(gui PUBLIC APP_VERSION="${PROJECT_VERSION}")
+qt_add_resources(gui icon PREFIX "/" BASE windows FILES windows/automata-maker.ico)
 
 # On Windows, copy the Qt DLLs next to an executable so that it starts from
 # Visual Studio or Explorer.
@@ -77,6 +82,9 @@ function(deploy_qt target)
 endfunction()
 
 add_executable(AutomataMaker WIN32 MACOSX_BUNDLE src/main.cpp)
+if(WIN32)
+    target_sources(AutomataMaker PRIVATE windows/automata-maker.rc)
+endif()
 target_link_libraries(AutomataMaker PRIVATE gui)
 deploy_qt(AutomataMaker)
 include(cmake/Package.cmake)
@@ -108,5 +116,9 @@ if(AUTOMATA_BUILD_TESTS)
     add_executable(test_gui tests/test_gui.cpp)
     target_link_libraries(test_gui PRIVATE gui GTest::gtest Qt6::Test)
     deploy_qt(test_gui)
+    if(WIN32)                                   # a test looks for the icon in it
+        add_dependencies(test_gui AutomataMaker)
+        target_compile_definitions(test_gui PRIVATE APP_FILE="$<TARGET_FILE:AutomataMaker>")
+    endif()
     gtest_discover_tests(test_gui PROPERTIES TIMEOUT 60)
 endif()

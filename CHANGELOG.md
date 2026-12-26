@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- File > Export to LaTeX writes a drawing as a LaTeX document that uses TikZ. Edit > Copy the drawing as LaTeX copies only the picture, to paste into a document.
+- A Description page next to the steps, to explain what a machine, regex or grammar is for. It is saved with the file, and all examples have one.
+- Turing machine: `N` (or `S`) as the direction of a move keeps the head where it is.
+- The parse tree and the syntax tree can be zoomed with the mouse wheel and moved by dragging.
+- A tape that is too long for the window can be scrolled.
+- An icon for the app on Windows, and for its windows on Linux.
+
+### Changed
+
+- CYK table: pointing at a cell says which part of the input it is about and which variables generate that part.
+- Help > Symbols says where `eps` and `epsilon` can be typed instead of `~`.
+
+### Fixed
+
+- The text that appears when pointing at the CYK table no longer flickers or stays away.
+- Saving under a name that was typed without `.automaton` asks before it replaces a file.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

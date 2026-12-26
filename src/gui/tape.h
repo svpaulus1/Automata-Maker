@@ -16,6 +16,10 @@
 #include <QVariantAnimation>
 #include <QWidget>
 
+class QScrollBar;
+
+// The head stays in view.  A tape that is too long can be scrolled; the next
+// step brings the head back.
 class TapeWidget : public QWidget
 {
     Q_OBJECT
@@ -33,11 +37,20 @@ public:
     QSize sizeHint() const override { return QSize(400, 100); }
     QSize minimumSizeHint() const override { return QSize(200, 100); }
 
+    QScrollBar * scrollBar() const { return bar_; }
+
 protected:
     void paintEvent(QPaintEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+    void wheelEvent(QWheelEvent * e) override;
+    void mousePressEvent(QMouseEvent * e) override;
+    void mouseMoveEvent(QMouseEvent * e) override;
+    void mouseReleaseEvent(QMouseEvent * e) override;
 
 private:
     QString cell(long i) const;                 // null if there is no cell
+    std::pair< qreal, qreal > range() const;    // positions that can be in the middle
+    void updateBar();
     void moveHead(long head, int msec);
 
     bool machine_ = false;                      // infinite tape?
@@ -49,6 +62,10 @@ private:
     QMap< int, int > heads_;                    // empty if there is only head_
     qreal shown_ = 0;                           // head position while sliding
     QVariantAnimation slide_;
+    QScrollBar * bar_;                          // hidden if everything is in view
+    bool scrolled_ = false;                     // by the user, away from the head
+    qreal middle_ = 0;                          // the position in the middle if so
+    int drag_ = 0;
 };
 
 class StackWidget : public QWidget

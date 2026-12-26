@@ -43,7 +43,7 @@ namespace core
         std::string pop;
         std::vector< std::string > push;        // push[0] becomes the top
         std::string write;
-        char move = 'R';                        // 'L' or 'R'
+        char move = 'R';                        // 'L', 'R' or 'N': stay
 
         bool operator==(const Rule & r) const;
     };
@@ -72,6 +72,8 @@ namespace core
         std::string bottom = "Z";               // PDA: initial stack symbol
         bool empty_stack = false;               // PDA: accept by empty stack
         std::string blank = "B";                // TM
+
+        std::string description;                // what it is for, in the user's words
 
         bool operator==(const Machine & m) const;
         bool operator!=(const Machine & m) const { return !(*this == m); }
@@ -110,7 +112,8 @@ namespace core
     //
     //   DFA, NFA   a, b            symbols separated by commas or spaces
     //   PDA        a, X -> Y X     one move per line (or separated by ;)
-    //   TM         0 -> X, R       one move per line (or separated by ;)
+    //   TM         0 -> X, R       one move per line (or separated by ;);
+    //                              L, R, or N (also S) to stay
     //
     // For the empty string see is_epsilon(); "→" and "/" work like "->".
     // Throws std::invalid_argument with a message meant for the user.

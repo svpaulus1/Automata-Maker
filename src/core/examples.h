@@ -21,6 +21,7 @@ namespace core
         std::string text;
         std::string input;
         bool spaced = false;                    // grammars only
+        std::string description;
     };
 
     // The first example of every list is what a new window starts with.

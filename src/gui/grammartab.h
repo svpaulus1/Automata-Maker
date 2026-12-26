@@ -40,11 +40,12 @@ public:
     void setSaved() override;
 
 private:
-    void start(const QString & text, bool spaced, const QString & input);
+    void start(const QString & text, bool spaced, const QString & input, const QString & description);
     void compute();
     void loadDerivation();
     void showStep(int index, int msec);
     const core::Derivation & derivation() const;
+    QString cykHint(int length, int from) const;
     QString formHtml(const core::Derivation & d, int step) const;
 
     QPlainTextEdit * text_;
@@ -55,7 +56,7 @@ private:
     QTextBrowser * lines_;
     QTableWidget * cyk_;
     StepTable * slr_steps_;
-    QPlainTextEdit * slr_table_;
+    QPlainTextEdit * slr_table_, * description_;
     RunBar * run_;
     core::GrammarRun result_;
 };

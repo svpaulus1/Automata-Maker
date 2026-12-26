@@ -1,0 +1,3 @@
+// The icon of AutomataMaker.exe.  Made from linux/automata-maker.svg, and in
+// sizes up to 24 pixels from automata-maker-small.svg, which has fewer lines.
+IDI_ICON1 ICON "automata-maker.ico"

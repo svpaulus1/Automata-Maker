@@ -35,20 +35,42 @@ is included as a git submodule.
 |---|---|---|
 | DFA, NFA | symbols | `a, b` (`~` in an NFA for ε) |
 | PDA | `read, pop -> push` | `a, X -> Y X` (the first pushed symbol becomes the top) |
-| TM | `read -> write, L or R` | `0 -> X, R` |
+| TM | `read -> write, L, R or N` | `0 -> X, R` (`N` keeps the head where it is) |
 
 PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
 
 Type `~` for the empty string; the app shows it as ε. In a PDA it works for any
 part of a move, and popping ε leaves the stack as it is. Regular expressions and
-grammars use it too. F1 explains this and all other symbols.
+grammars use it too. On the arrows of an NFA or PDA, `eps` and `epsilon` work as
+well. F1 explains this and all other symbols.
 
 **Running**
 
 Type an input and press Enter. F10 and F9 step forward and back, F6 skips to
 the result. Symbols with several characters are separated by spaces, as in
 `id + id`. The box below the steps shows the current step in full; click a row to
-go to that step.
+go to that step. A long tape can be scrolled, and the wheel zooms the trees of the
+Regex and Grammar tabs.
+
+**Descriptions**
+
+The *Description* page next to the steps has room to explain what a machine, regex
+or grammar is meant to do. It is saved with the file. All examples have one.
+
+**LaTeX**
+
+*File > Export to LaTeX* turns the drawing into a document that compiles as it is.
+*Edit > Copy the drawing as LaTeX* copies only the picture, for a document of your
+own. The code uses TikZ and is meant to be read and changed:
+
+```latex
+\node[state,initial,accepting] (r_0) at (0,0)   {$r_0$};
+\node[state]                   (r_1) at (2.9,0) {$r_1$};
+
+\path[->] (r_0) edge [loop above] node {$0$} ()
+          (r_0) edge [bend left] node {$1$} (r_1)
+;
+```
 
 **Files**
 
@@ -104,7 +126,7 @@ if there is one; otherwise CMake downloads it.
 ctest --test-dir build -C Release --output-on-failure -j4
 ```
 
-`test_core` covers the machines, runs and conversions. `test_gui` drives the
+`test_core` covers the machines, runs, conversions and the LaTeX export. `test_gui` drives the
 real window with mouse, keyboard and drop events.
 
 ## Layout
@@ -115,6 +137,7 @@ src/gui     the Qt Widgets app
 tests       GoogleTest tests for both
 cmake       packaging for Windows
 linux       packaging for Linux: icon, menu entry, AppImage script
+windows     the icon for Windows
 licenses    for the Qt libraries in the downloads
 third_party the Automata Library (submodule)
 ```

@@ -110,13 +110,26 @@ namespace
                    m.empty_stack ? Pda::EMPTY_STACK : Pda::FINAL_STATE);
     }
 
+    // TM::N, a move that stays, is not in every version of the library.
+    template < typename T >
+    auto stay(int) -> decltype(T::N) { return T::N; }
+    template < typename T >
+    typename T::Direction stay(long)
+    { throw std::runtime_error("Moves that stay (N) need a newer version of the automata library."); }
+
+    template < typename T >
+    auto can_stay(int) -> decltype(T::N, true) { return true; }
+    template < typename T >
+    bool can_stay(long) { return false; }
+
     Tm to_tm(const Machine & m)
     {
         Tm::Delta_type delta;
         for (const Edge & e : m.edges)
             for (const Rule & r : e.rules)
                 delta[{name(m, e.from), r.read}]
-                    = Tm::Action_type(name(m, e.to), r.write, r.move == 'L' ? Tm::L : Tm::R);
+                    = Tm::Action_type(name(m, e.to), r.write,
+                                      r.move == 'L' ? Tm::L : r.move == 'R' ? Tm::R : stay< Tm >(0));
         return Tm(to_set(input_alphabet(m)), to_set(work_alphabet(m)), state_names(m, false),
                   name(m, m.start), m.blank, state_names(m, true), delta);
     }
@@ -616,7 +629,7 @@ namespace
                     {
                         s.fired.push_back({e->from, e->to, int(r)});
                         s.move = rule_text(Kind::TM, e->rules[r]);
-                        head += e->rules[r].move == 'L' ? -1 : 1;
+                        head += e->rules[r].move == 'L' ? -1 : e->rules[r].move == 'R' ? 1 : 0;
                     }
             }
             s.head = head;
@@ -671,6 +684,8 @@ Trace run(const Machine & m, const Str & input, View view)
     if (m.kind == Kind::NFA && view == View::SINGLE_MOVES) split_moves(m, t);
     return t;
 }
+
+bool tm_can_stay() { return can_stay< Tm >(0); }
 
 Str definition(const Machine & m)
 {
@@ -734,6 +749,7 @@ Conversion nfa_to_dfa(const Machine & m)
     const Nfa N = to_nfa(m);
     check_subsets(N, MAX_STATES);
     Conversion c = from_dfa(N.to_DFA(), set_text);
+    c.machine.description = m.description;
     c.report = "Subset construction: " + std::to_string(m.states.size()) + " NFA states became "
                + std::to_string(c.machine.states.size()) + " DFA states.\n" + c.report;
     return c;
@@ -745,6 +761,7 @@ Conversion minimize(const Machine & m)
     const Dfa M = to_dfa(m);
     Conversion c = from_dfa(M.minimize(), [](const std::unordered_set< Str > & S)
                             { return S.size() == 1 ? *S.begin() : std::to_string(S); });
+    c.machine.description = m.description;
     c.report = "Minimized: " + std::to_string(M.size()) + " states became "
                + std::to_string(c.machine.states.size()) + ".\n" + c.report;
     return c;
@@ -788,6 +805,10 @@ Conversion complement(const Machine & m)
     const Dfa C = to_dfa(c.machine).complement();
     for (State & s : c.machine.states) s.accepting = C.F().count(s.name) > 0;
     c.report = "Accepting and non-accepting states were swapped.";
+    const Str opposite = "The opposite of this machine:\n";
+    Str & text = c.machine.description;
+    if (text.compare(0, opposite.size(), opposite) == 0) text.erase(0, opposite.size());
+    else if (!text.empty()) text = opposite + text;
     return c;
 }
 

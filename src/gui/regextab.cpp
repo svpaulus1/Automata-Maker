@@ -7,8 +7,10 @@
 
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -36,6 +38,10 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     tree_ = new TreeView(tr("The syntax tree of the expression appears here."));
     steps_ = new StepTable({tr("Step"), tr("Read"), tr("What may still follow"), tr("Can stop here")}, 2);
     connect(steps_, &StepTable::stepClicked, this, [this](int step) { run_->goTo(step); });
+    description_ = newDescriptionBox();
+    info_ = new QTabWidget;
+    info_->addTab(steps_, tr("Steps"));
+    info_->addTab(description_, tr("Description"));
     tape_ = new TapeWidget;
     run_ = new RunBar;
 
@@ -51,7 +57,8 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
         {
             try
             {
-                const core::Conversion c = f(regex().toStdString());
+                core::Conversion c = f(regex().toStdString());
+                c.machine.description = description_->toPlainText().toStdString();
                 emit machineProduced(c.machine, run_->input(), qs(c.report));
             }
             catch (const std::exception & e) { run_->showError(QString::fromUtf8(e.what())); }
@@ -67,7 +74,7 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
 
     auto * split = new QSplitter;
     split->addWidget(tree_);
-    split->addWidget(steps_);
+    split->addWidget(info_);
     split->setSizes({500, 600});
     split->setChildrenCollapsible(false);
     auto * middle = new QVBoxLayout;
@@ -84,6 +91,7 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     box->addWidget(run_);
 
     connect(text_, &QLineEdit::textChanged, this, &RegexTab::textChanged);
+    connect(description_, &QPlainTextEdit::textChanged, this, [this] { setModified(true); });
     connect(text_, &QLineEdit::returnPressed, run_, &RunBar::run);
     connect(run_, &RunBar::runRequested, this, &RegexTab::compute);
     connect(run_, &RunBar::stepChanged, this, &RegexTab::showStep);
@@ -114,19 +122,23 @@ void RegexTab::textChanged()
     tree_->setTree(tree);
 }
 
-void RegexTab::setRegex(const QString & text, const QString & input)
+void RegexTab::setRegex(const QString & text, const QString & input, const QString & description)
 {
     // selecting and inserting (rather than setText) keeps the undo history
     text_->selectAll();
     text_->insert(text);
+    description_->selectAll();
+    description_->insertPlainText(description);
     run_->setInput(input);
 }
 
-void RegexTab::start(const QString & text, const QString & input)
+void RegexTab::start(const QString & text, const QString & input, const QString & description)
 {
     text_->setText(text);
     textChanged();
     run_->setInput(input);
+    description_->setPlainText(description);
+    info_->setCurrentWidget(description.isEmpty() ? static_cast< QWidget * >(steps_) : description_);
     setModified(false);
 }
 
@@ -147,6 +159,7 @@ void RegexTab::compute()
                             qs(s.rest), s.nullable ? tr("yes") : tr("no")};
     }
     steps_->setRows(rows);
+    info_->setCurrentWidget(steps_);
     for (int i = 0; i < n; ++i) steps_->table()->item(i, 2)->setFont(theme::mono(11));
     run_->load(n, result_.accepted ? core::Verdict::ACCEPTED : core::Verdict::REJECTED, qs(result_.summary));
 }
@@ -164,16 +177,19 @@ void RegexTab::showStep(int index, int msec)
     steps_->showStep(index);
 }
 
-void RegexTab::undo() { text_->undo(); }
-void RegexTab::redo() { text_->redo(); }
-void RegexTab::newDocument() { start(QString(), QString()); }
+void RegexTab::undo() { if (description_->hasFocus()) description_->undo(); else text_->undo(); }
+void RegexTab::redo() { if (description_->hasFocus()) description_->redo(); else text_->redo(); }
+void RegexTab::newDocument() { start(QString(), QString(), QString()); }
 
-QJsonObject RegexTab::save() const { return {{"regex", regex()}, {"input", run_->input()}}; }
+QJsonObject RegexTab::save() const
+{
+    return {{"regex", regex()}, {"input", run_->input()}, {"description", description_->toPlainText()}};
+}
 
 void RegexTab::load(const QJsonObject & o)
 {
     if (!o["regex"].isString()) throw std::runtime_error("The file has no regular expression.");
-    start(o["regex"].toString(), o["input"].toString());
+    start(o["regex"].toString(), o["input"].toString(), o["description"].toString());
 }
 
 QStringList RegexTab::exampleTitles() const
@@ -186,5 +202,5 @@ QStringList RegexTab::exampleTitles() const
 void RegexTab::loadExample(int i)
 {
     const auto ex = core::regex_examples().at(i);
-    start(qs(ex.text), qs(ex.input));
+    start(qs(ex.text), qs(ex.input), qs(ex.description));
 }

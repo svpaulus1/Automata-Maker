@@ -9,6 +9,7 @@
 
 class QLabel;
 class QLineEdit;
+class QTabWidget;
 class StepTable;
 class TapeWidget;
 class TreeView;
@@ -21,7 +22,8 @@ public:
     explicit RegexTab(QWidget * parent = nullptr);
 
     QString regex() const;
-    void setRegex(const QString & text, const QString & input);     // undoable
+    void setRegex(const QString & text, const QString & input,      // undoable
+                  const QString & description = QString());
 
     QString typeName() const override { return "regex"; }
     RunBar * runBar() const override { return run_; }
@@ -37,7 +39,7 @@ public:
 
 private:
     void setModified(bool on);
-    void start(const QString & text, const QString & input);
+    void start(const QString & text, const QString & input, const QString & description);
     void textChanged();
     void compute();
     void showStep(int index, int msec);
@@ -45,7 +47,9 @@ private:
     QLineEdit * text_;
     QLabel * error_;
     TreeView * tree_;
+    QTabWidget * info_;
     StepTable * steps_;
+    QPlainTextEdit * description_;
     TapeWidget * tape_;
     RunBar * run_;
     core::RegexRun result_;

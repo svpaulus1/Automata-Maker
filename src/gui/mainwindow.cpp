@@ -6,6 +6,7 @@
 #include "regextab.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFile>
@@ -88,11 +89,12 @@ void MainWindow::addTab(DocumentTab * tab, const QString & title)
         target->replaceMachine(m, input, report);
         updateTitle();
     });
-    connect(tab, &DocumentTab::regexProduced, this, [this](const QString & regex, const QString & input)
+    connect(tab, &DocumentTab::regexProduced, this,
+            [this](const QString & regex, const QString & input, const QString & description)
     {
         tabs_->setCurrentWidget(regex_);
         regex_->path.clear();
-        regex_->setRegex(regex, input);
+        regex_->setRegex(regex, input, description);
         updateTitle();
     });
 }
@@ -110,6 +112,8 @@ void MainWindow::updateTitle()
         tabs_->setTabToolTip(i, tab->path);
     }
     const DocumentTab * tab = currentTab();
+    for (QAction * a : {export_, copy_})
+        if (a) a->setEnabled(qobject_cast< const MachineTab * >(tab));
     setWindowTitle((tab->path.isEmpty() ? QString() : QFileInfo(tab->path).fileName() + " - ") + tr("Automata Maker"));
 }
 
@@ -121,6 +125,7 @@ void MainWindow::buildMenus()
     file->addSeparator();
     file->addAction(tr("&Save"), QKeySequence::Save, this, [this] { save(currentTab(), false); });
     file->addAction(tr("Save &as..."), QKeySequence::SaveAs, this, [this] { save(currentTab(), true); });
+    export_ = file->addAction(tr("&Export to LaTeX..."), this, &MainWindow::exportLatex);
     file->addAction(tr("&Default folder..."), this, &MainWindow::chooseFolder);
     file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
@@ -128,6 +133,12 @@ void MainWindow::buildMenus()
     QMenu * edit = menuBar()->addMenu(tr("&Edit"));
     edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { currentTab()->undo(); });
     edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { currentTab()->redo(); });
+    edit->addSeparator();
+    copy_ = edit->addAction(tr("&Copy the drawing as LaTeX"), this, [this]
+    {
+        if (auto * tab = qobject_cast< MachineTab * >(currentTab()))
+            QApplication::clipboard()->setText(tab->latex(false));
+    });
 
     QMenu * run = menuBar()->addMenu(tr("&Run"));
     auto action = [&](const QString & text, const QKeySequence & key, void (RunBar::*slot)())
@@ -184,7 +195,7 @@ bool MainWindow::writeFile(DocumentTab * tab, const QString & path, QString * er
 {
     QJsonObject o = tab->save();
     o["format"] = FORMAT;
-    o["version"] = 1;
+    if (!o.contains("version")) o["version"] = 1;
     o["type"] = tab->typeName();
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit())
@@ -205,7 +216,7 @@ bool MainWindow::readFile(const QString & path, QString * error)
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     const QString format = o["format"].toString();
     if (format != FORMAT && format != OLD_FORMAT) { *error = tr("This is not an automaton file."); return false; }
-    if (o["version"].toInt() > 1) { *error = tr("This file was made by a newer version."); return false; }
+    if (o["version"].toInt() > 2) { *error = tr("This file was made by a newer version."); return false; }
     for (int i = 0; i < tabs_->count(); ++i)
     {
         auto * tab = static_cast< DocumentTab * >(tabs_->widget(i));
@@ -259,6 +270,19 @@ void MainWindow::open()
     if (!path.isEmpty()) openPath(path);
 }
 
+// Where to save, or nothing if the user cancels.
+QString MainWindow::askName(const QString & title, const QString & proposal, const QString & filter,
+                            const QString & suffix)
+{
+    QString path = QFileDialog::getSaveFileName(this, title, proposal, filter);
+    if (path.isEmpty() || !QFileInfo(path).suffix().isEmpty()) return path;
+    path += suffix;                             // the dialog has not checked this name
+    if (QFile::exists(path)
+        && QMessageBox::question(this, title, tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName()))
+               != QMessageBox::Yes) return QString();
+    return path;
+}
+
 bool MainWindow::save(DocumentTab * tab, bool ask_name)
 {
     QString path = tab->path;
@@ -269,14 +293,28 @@ bool MainWindow::save(DocumentTab * tab, bool ask_name)
             QDir().mkpath(defaultFolder());         // the dialog cannot start in a folder that is not there
             path = QDir(defaultFolder()).filePath(tab->typeName() + ".automaton");
         }
-        path = QFileDialog::getSaveFileName(this, tr("Save"), path, FILTER);
+        path = askName(tr("Save"), path, FILTER, ".automaton");
         if (path.isEmpty()) return false;
-        if (QFileInfo(path).suffix().isEmpty()) path += ".automaton";
     }
     QString error;
     if (writeFile(tab, path, &error)) return true;
     QMessageBox::warning(this, tr("Cannot save file"), path + "\n\n" + error);
     return false;
+}
+
+void MainWindow::exportLatex()
+{
+    auto * tab = qobject_cast< MachineTab * >(currentTab());
+    if (!tab) return;
+    QDir().mkpath(defaultFolder());
+    const QFileInfo file(tab->path.isEmpty() ? QDir(defaultFolder()).filePath(tab->typeName()) : tab->path);
+    const QString path = askName(tr("Export to LaTeX"), file.dir().filePath(file.completeBaseName() + ".tex"),
+                                 tr("LaTeX document (*.tex);;All files (*)"), ".tex");
+    if (path.isEmpty()) return;
+    const QByteArray text = tab->latex(true).toUtf8();
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.commit())
+        QMessageBox::warning(this, tr("Cannot save file"), path + "\n\n" + f.errorString());
 }
 
 void MainWindow::newDocument()

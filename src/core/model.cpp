@@ -102,7 +102,7 @@ bool Machine::operator==(const Machine & m) const
 {
     return kind == m.kind && states == m.states && edges == m.edges
            && start == m.start && alphabet == m.alphabet && bottom == m.bottom
-           && empty_stack == m.empty_stack && blank == m.blank;
+           && empty_stack == m.empty_stack && blank == m.blank && description == m.description;
 }
 
 const State * Machine::state(int id) const
@@ -379,16 +379,15 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
     {
         Rule r;
         std::string right, Y, dir;
-        const std::string usage = "Write a move as  read -> write, L  or  read -> write, R. Got \""
+        const std::string usage = "Write a move as  read -> write, L  (or R, or N to stay). Got \""
                                   + line + "\".";
         if (!split_arrow(line, r.read, right)) throw std::invalid_argument(usage);
         if (split_comma(right, Y, dir)) r.write = Y;
         else { dir = right; r.write = r.read; }              // "0 -> R" keeps the 0
         if (dir == "l") dir = "L";
         if (dir == "r") dir = "R";
-        if (dir == "S" || dir == "s")
-            throw std::invalid_argument("The head has to move L or R; staying put is not supported.");
-        if (dir != "L" && dir != "R") throw std::invalid_argument(usage);
+        if (dir == "n" || dir == "S" || dir == "s") dir = "N";      // neutral, stay
+        if (dir != "L" && dir != "R" && dir != "N") throw std::invalid_argument(usage);
         one_symbol(r.read, line);
         one_symbol(r.write, line);
         r.move = dir[0];
