@@ -995,11 +995,6 @@ TEST_F(Gui, HeadsCanStay)
     ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
     EXPECT_EQ(label(c, 0, 1), "a → b, N");
 
-    if (!core::tm_can_stay())
-    {
-        EXPECT_NE(verdict("a"), "Accepted");
-        GTEST_SKIP() << "This version of the library has no TM::N.";
-    }
     EXPECT_EQ(verdict("a"), "Accepted");
     EXPECT_EQ(tab->runBar()->count(), 2);
 }

@@ -110,18 +110,6 @@ namespace
                    m.empty_stack ? Pda::EMPTY_STACK : Pda::FINAL_STATE);
     }
 
-    // TM::N, a move that stays, is not in every version of the library.
-    template < typename T >
-    auto stay(int) -> decltype(T::N) { return T::N; }
-    template < typename T >
-    typename T::Direction stay(long)
-    { throw std::runtime_error("Moves that stay (N) need a newer version of the automata library."); }
-
-    template < typename T >
-    auto can_stay(int) -> decltype(T::N, true) { return true; }
-    template < typename T >
-    bool can_stay(long) { return false; }
-
     Tm to_tm(const Machine & m)
     {
         Tm::Delta_type delta;
@@ -129,7 +117,7 @@ namespace
             for (const Rule & r : e.rules)
                 delta[{name(m, e.from), r.read}]
                     = Tm::Action_type(name(m, e.to), r.write,
-                                      r.move == 'L' ? Tm::L : r.move == 'R' ? Tm::R : stay< Tm >(0));
+                                      r.move == 'L' ? Tm::L : r.move == 'R' ? Tm::R : Tm::N);
         return Tm(to_set(input_alphabet(m)), to_set(work_alphabet(m)), state_names(m, false),
                   name(m, m.start), m.blank, state_names(m, true), delta);
     }
@@ -684,8 +672,6 @@ Trace run(const Machine & m, const Str & input, View view)
     if (m.kind == Kind::NFA && view == View::SINGLE_MOVES) split_moves(m, t);
     return t;
 }
-
-bool tm_can_stay() { return can_stay< Tm >(0); }
 
 Str definition(const Machine & m)
 {

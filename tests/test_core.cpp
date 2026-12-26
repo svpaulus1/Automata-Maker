@@ -304,7 +304,7 @@ TEST(Run, TuringMachines)
     EXPECT_ANY_THROW(run(loop, ""));
 }
 
-// The head stays: N, for which the library has TM::N.
+// N: the head stays where it is.
 TEST(Run, TuringMachinesThatStay)
 {
     Machine m;                                              // replaces a by b, then b by c
@@ -315,11 +315,6 @@ TEST(Run, TuringMachinesThatStay)
     m.state(r)->accepting = true;
     m.edges.push_back({p, q, parse_rules(m, "a -> b, N")});
     m.edges.push_back({q, r, parse_rules(m, "b -> c, R")});
-    if (!tm_can_stay())
-    {
-        EXPECT_THROW(run(m, "a"), std::runtime_error);
-        GTEST_SKIP() << "This version of the library has no TM::N.";
-    }
     const Trace t = run(m, "aa");
     EXPECT_TRUE(t.verdict == Verdict::ACCEPTED);
     EXPECT_EQ(t.output, "ca");

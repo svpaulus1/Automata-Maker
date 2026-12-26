@@ -84,9 +84,6 @@ namespace core
     // problem (see validate()).  The view changes the steps, not the verdict.
     Trace run(const Machine & m, const std::string & input, View view = View::NORMAL);
 
-    // Does this version of the library have Turing machine moves that stay (N)?
-    bool tm_can_stay();
-
     // The library's printed form of the machine; for a DFA or NFA also the
     // shortest accepted words.
     std::string definition(const Machine & m);
