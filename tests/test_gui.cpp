@@ -741,9 +741,9 @@ TEST_F(Gui, FilesAreSavedInTheDefaultFolder)
 {
     // unless the user chooses another one
     const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    EXPECT_EQ(MainWindow::defaultFolder(), QDir(documents).filePath("Automata Maker"));
+    EXPECT_EQ(MainWindow::defaultFolder(), MainWindow::folderIn(documents));
     MainWindow::setDefaultFolder("/this/folder/does/not/exist");
-    EXPECT_EQ(MainWindow::defaultFolder(), QDir(documents).filePath("Automata Maker"));
+    EXPECT_EQ(MainWindow::defaultFolder(), MainWindow::folderIn(documents));
 
     QTemporaryDir dir;
     ASSERT_TRUE(QDir(dir.path()).mkdir("mine") && QDir(dir.path()).mkdir("other"));
@@ -779,6 +779,21 @@ TEST_F(Gui, FilesAreSavedInTheDefaultFolder)
         d->reject();
     });
     QSettings().clear();
+}
+
+TEST_F(Gui, TheDefaultFolderHasNoSpace)
+{
+    QTemporaryDir documents;
+    const QDir d(documents.path());
+    EXPECT_EQ(MainWindow::folderIn(d.path()), d.filePath("AutomataMaker"));
+    // the folder of version 0.2.0 stays in use until it is renamed
+    ASSERT_TRUE(d.mkdir("Automata Maker"));
+    EXPECT_EQ(MainWindow::folderIn(d.path()), d.filePath("Automata Maker"));
+    ASSERT_TRUE(QDir(d).rename("Automata Maker", "AutomataMaker"));
+    EXPECT_EQ(MainWindow::folderIn(d.path()), d.filePath("AutomataMaker"));
+    // both: the new one
+    ASSERT_TRUE(d.mkdir("Automata Maker"));
+    EXPECT_EQ(MainWindow::folderIn(d.path()), d.filePath("AutomataMaker"));
 }
 
 TEST_F(Gui, DamagedFilesAreRejected)

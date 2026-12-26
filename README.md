@@ -74,7 +74,7 @@ own. The code uses TikZ and is meant to be read and changed:
 
 **Files**
 
-Machines are saved in *Automata Maker* in your documents folder. *File > Default
+Machines are saved in *AutomataMaker* in your documents folder. *File > Default
 folder* changes that.
 
 ## Download

@@ -244,7 +244,16 @@ QString MainWindow::defaultFolder()
 {
     const QString chosen = QSettings().value(FOLDER).toString();
     if (!chosen.isEmpty() && QDir(chosen).exists()) return chosen;
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("Automata Maker");
+    return folderIn(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+}
+
+QString MainWindow::folderIn(const QString & documents)
+{
+    // No space, which is awkward in a terminal.  Version 0.2.0 had one: go on
+    // using its folder until the user renames it, so that no file seems lost.
+    const QString name = "AutomataMaker", old = "Automata Maker";
+    const QDir d(documents);
+    return d.filePath(d.exists(old) && !d.exists(name) ? old : name);
 }
 
 void MainWindow::setDefaultFolder(const QString & folder) { QSettings().setValue(FOLDER, folder); }

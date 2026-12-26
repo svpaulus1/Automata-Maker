@@ -36,8 +36,9 @@ public:
     void openPath(const QString & path);        // reports errors in a dialog
 
     // Where the Save and Open dialogs start: the folder the user chose, or
-    // else "Automata Maker" in their documents.
+    // else "AutomataMaker" in their documents.
     static QString defaultFolder();
+    static QString folderIn(const QString & documents);
     static void setDefaultFolder(const QString & folder);
 
 protected:
