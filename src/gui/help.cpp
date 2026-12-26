@@ -105,7 +105,7 @@ namespace
                 {"", "Definition"},
                 {"Gamma", "&Gamma;, the stack alphabet."},
                 {"Z0", "The symbol that is on the stack at the start."},
-                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
+                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to state p and replace X by Y X. "
                                                    "<code>[]</code> puts nothing back."}}},
             {"tm", "Turing machine", {
                 {"", "What you type on the arrows"},
@@ -119,7 +119,7 @@ namespace
                 {"01[1]0", "The tape. The brackets are around the cell under the head."},
                 {"", "Definition"},
                 {"Gamma", "&Gamma;, all symbols that can be on the tape."},
-                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to p, write X, move right."}}}};
+                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to state p, write X, move right."}}}};
         return s;
     }
 }
