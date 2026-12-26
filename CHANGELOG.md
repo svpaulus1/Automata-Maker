@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v0.3.0] - 2026-12-26
+
 ### Added
 
 - File > Export to LaTeX writes a drawing as a LaTeX document that uses TikZ. Edit > Copy the drawing as LaTeX copies only the picture, to paste into a document.
