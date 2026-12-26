@@ -58,7 +58,8 @@ namespace
                 {"\\*", "The character * itself. This works for every character with a meaning: "
                         "<code>| * + ? ( ) &lt; &gt; \\ ~</code> and the space."},
                 {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
-                {"&empty;", "Matches nothing at all, not even the empty string."},
+                {"{}", "Matches nothing at all, not even the empty string. The app shows it as &empty;. For the two "
+                       "characters { and }, type <code>\\{\\}</code>."},
                 {"", "Tree and steps"},
                 {"&middot;", "In the tree: one part after the other."},
                 {"What may still follow", "An expression for the rest of the input, given what has been read. If it is "
@@ -104,7 +105,7 @@ namespace
                 {"", "Definition"},
                 {"Gamma", "&Gamma;, the stack alphabet."},
                 {"Z0", "The symbol that is on the stack at the start."},
-                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to p and replace X by Y X. "
+                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to state p and replace X by Y X. "
                                                    "<code>[]</code> puts nothing back."}}},
             {"tm", "Turing machine", {
                 {"", "What you type on the arrows"},
@@ -118,7 +119,7 @@ namespace
                 {"01[1]0", "The tape. The brackets are around the cell under the head."},
                 {"", "Definition"},
                 {"Gamma", "&Gamma;, all symbols that can be on the tape."},
-                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to p, write X, move right."}}}};
+                {"delta(q, 0) = (p, X, R)", "In state q on a 0: go to state p, write X, move right."}}}};
         return s;
     }
 }

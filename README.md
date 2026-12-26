@@ -42,7 +42,8 @@ PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
 Type `~` for the empty string; the app shows it as ε. In a PDA it works for any
 part of a move, and popping ε leaves the stack as it is. Regular expressions and
 grammars use it too. On the arrows of an NFA or PDA, `eps` and `epsilon` work as
-well. F1 explains this and all other symbols.
+well. In a regular expression, `{}` is ∅, which matches nothing at all. F1 explains
+these and all other symbols.
 
 **Running**
 

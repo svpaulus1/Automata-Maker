@@ -20,6 +20,8 @@ namespace core
     // The empty string.  ε is on no keyboard, so people type ~ and the app
     // shows ε; only text that is meant to be edited has the ~.
     const std::string EPSILON = "ε", TYPED_EPSILON = "~";
+    // The same for the empty set, in regular expressions
+    const std::string EMPTY_SET = "∅", TYPED_EMPTY_SET = "{}";
     // True for both and for the other ways to type it: eps and epsilon.
     bool is_epsilon(const std::string & s);
 

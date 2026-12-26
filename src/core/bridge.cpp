@@ -833,7 +833,7 @@ Str fa_to_regex(const Machine & m)
     if (r.size() > 20000)
         throw std::runtime_error("The regular expression has " + std::to_string(r.size())
                                  + " parts, which is too long to show.");
-    return regex_text(r.str(), TYPED_EPSILON);
+    return regex_text(r.str(), true);
 }
 
 Conversion regex_to_nfa(const Str & text)

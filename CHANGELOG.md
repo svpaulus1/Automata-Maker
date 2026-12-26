@@ -15,6 +15,7 @@
 
 - CYK table: pointing at a cell says which part of the input it is about and which variables generate that part.
 - Help > Symbols says where `eps` and `epsilon` can be typed instead of `~`.
+- Regular expressions: ∅, which matches nothing at all, can be typed as `{}`. The two characters { and } next to each other are now `\{\}`.
 - The folder in the documents where files are saved is called "AutomataMaker", without a space. An "Automata Maker" folder from version 0.2.0 stays in use until you rename it.
 
 ### Fixed

@@ -77,7 +77,7 @@ namespace
         node.inner = true;
         switch (r.kind())
         {
-            case Rx::Kind::EMPTY:   node.label = "∅"; node.inner = false; break;
+            case Rx::Kind::EMPTY:   node.label = EMPTY_SET; node.inner = false; break;
             case Rx::Kind::EPSILON: node.label = EPSILON; node.inner = false; break;
             case Rx::Kind::SYMBOL:
                 node.label = r.sym() == TYPED_EPSILON ? "\\" + r.sym() : r.sym();
@@ -190,11 +190,21 @@ Str library_regex(const Str & text)
 {
     Str out;
     bool escaped = false, bracket = false;
-    for (const Str & c : code_points(text))
+    const std::vector< Str > all = code_points(text);
+    for (std::size_t i = 0; i < all.size(); ++i)
     {
+        const Str & c = all[i];
         const bool plain = !bracket && !escaped;
+        std::size_t next = i + 1;               // spaces have no meaning
+        while (next < all.size() && all[next] == " ") ++next;
+        if (plain && c == "{" && next < all.size() && all[next] == "}")
+        {
+            out += EMPTY_SET;
+            i = next;
+            continue;
+        }
         if (plain && c == TYPED_EPSILON) out += EPSILON;
-        else if (plain && c.size() > 1 && c != EPSILON && c != "∅") out += "<" + c + ">";
+        else if (plain && c.size() > 1 && c != EPSILON && c != EMPTY_SET) out += "<" + c + ">";
         else out += c;
         if (!escaped && c == "<") bracket = true;
         if (!escaped && c == ">") bracket = false;
@@ -205,15 +215,23 @@ Str library_regex(const Str & text)
     return out;
 }
 
-Str regex_text(const Str & library_text, const Str & epsilon)
+Str regex_text(const Str & library_text, bool editable)
 {
     Str out;
     bool escaped = false, bracket = false;
-    for (const Str & c : code_points(library_text))
+    const std::vector< Str > all = code_points(library_text);
+    for (std::size_t i = 0; i < all.size(); ++i)
     {
+        const Str & c = all[i];
         const bool plain = !bracket && !escaped;
-        if (plain && c == EPSILON) out += epsilon;
+        if (plain && c == EPSILON) out += editable ? TYPED_EPSILON : EPSILON;
+        else if (plain && c == EMPTY_SET) out += editable ? TYPED_EMPTY_SET : EMPTY_SET;
         else if (plain && c == TYPED_EPSILON) out += "\\" + c;   // the symbol ~
+        else if (plain && c == "{" && i + 1 < all.size() && all[i + 1] == "}")
+        {
+            out += "\\{\\}";                    // the symbols { and }
+            ++i;
+        }
         else out += c;
         if (!escaped && c == "<") bracket = true;
         if (!escaped && c == ">") bracket = false;
@@ -245,7 +263,7 @@ RegexRun run_regex(const Str & text, const Str & input)
     const RegexStep & last = run.steps.back();
     if (run.accepted)
         run.summary = "What remains contains the empty string, so the word may end here.";
-    else if (last.rest == "∅")
+    else if (last.rest == EMPTY_SET)
         run.summary = "Nothing can start with "
                       + word_text(Word(run.input.begin(), run.input.begin() + last.consumed)) + ".";
     else
