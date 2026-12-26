@@ -471,7 +471,7 @@ TEST(EmptyString, InGrammarsAndRegexes)
     EXPECT_TRUE(run_regex("<a~b>", "a~b").accepted);
 
     // what is shown can be typed back in
-    for (const char * text : {"~|a|\\~", "(\\~|<a~b>|b)*", "\\\\|~"})
+    for (const char * text : {"~|a|\\~", "(\\~|<a~b>|b)*", "\\\\|~", "{}", "\\{\\}a|{a}"})
     {
         const std::string shown = run_regex(text, "").steps[0].rest;
         EXPECT_EQ(run_regex(shown, "").steps[0].rest, shown);
@@ -531,6 +531,38 @@ TEST(EmptyString, IsShownAsEpsilonButEditedAsTilde)
 //-----------------------------------------------------------------------------
 // Other ways to look at a nondeterministic machine
 //-----------------------------------------------------------------------------
+// The empty set in a regular expression: typed as {}, shown as ∅
+TEST(EmptySet, InRegexes)
+{
+    for (const char * text : {"{}", "{ }", "∅", "a{}", "{}a|{}"})
+        for (const char * word : {"", "a", "{}", "∅"})
+            EXPECT_FALSE(run_regex(text, word).accepted) << text << " on " << word;
+    EXPECT_EQ(run_regex("{}", "").steps[0].rest, "∅");
+    EXPECT_EQ(regex_tree("{}").at(0).label, "∅");
+    EXPECT_TRUE(run_regex("{}*", "").accepted);
+    EXPECT_FALSE(run_regex("{}*", "a").accepted);
+    EXPECT_TRUE(run_regex("a|{}", "a").accepted);
+    EXPECT_EQ(regex_to_dfa("{}").machine.states.size(), 1u);
+
+    // the characters themselves
+    for (const char * text : {"\\{\\}", "\\{}", "{\\}", "({)(})", "<{><}>"})
+    {
+        const RegexRun r = run_regex(text, "{}");
+        EXPECT_TRUE(r.accepted) << text;
+        EXPECT_FALSE(run_regex(text, "").accepted) << text;
+        EXPECT_EQ(r.steps[0].rest, "\\{\\}") << text;       // can be typed back in
+    }
+    EXPECT_TRUE(run_regex("{a}", "{a}").accepted);
+    EXPECT_TRUE(run_regex("<{}>", "{}").accepted);              // a single symbol
+
+    // a machine that accepts nothing
+    Machine m;
+    m.kind = Kind::DFA;
+    m.add_state(0, 0);
+    m.edges.push_back({0, 0, parse_rules(m, "a")});
+    EXPECT_EQ(fa_to_regex(m), "{}");
+}
+
 TEST(View, SingleMovesAddUpToTheWholeSteps)
 {
     std::mt19937 rng(11);

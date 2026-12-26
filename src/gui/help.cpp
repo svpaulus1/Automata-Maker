@@ -58,7 +58,8 @@ namespace
                 {"\\*", "The character * itself. This works for every character with a meaning: "
                         "<code>| * + ? ( ) &lt; &gt; \\ ~</code> and the space."},
                 {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
-                {"&empty;", "Matches nothing at all, not even the empty string."},
+                {"{}", "Matches nothing at all, not even the empty string. The app shows it as &empty;. For the two "
+                       "characters { and }, type <code>\\{\\}</code>."},
                 {"", "Tree and steps"},
                 {"&middot;", "In the tree: one part after the other."},
                 {"What may still follow", "An expression for the rest of the input, given what has been read. If it is "
