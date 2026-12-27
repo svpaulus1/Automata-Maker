@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -54,6 +55,48 @@ namespace
         left = trim(s.substr(0, i));
         right = trim(s.substr(i + 1));
         return true;
+    }
+
+    // The label of an arrow of a DFA or NFA; \, is a symbol, not a separator.
+    std::vector< std::string > split_label(const std::string & text)
+    {
+        std::vector< std::string > parts;
+        std::string p;
+        for (char c : text + " ")
+            if (std::string(", \t\r\n").find(c) == std::string::npos || (c == ',' && p == "\\")) p += c;
+            else if (!p.empty())
+            {
+                parts.push_back(p);
+                p.clear();
+            }
+        return parts;
+    }
+
+    // Symbols that have to be typed in another way on an arrow.
+    const std::vector< std::pair< std::string, std::string > > & escapes()
+    {
+        static const std::vector< std::pair< std::string, std::string > > v{
+            {"\\,", ","}, {"\\~", "~"}, {"\\\\", "\\"}, {TYPED_SPACE, SPACE}};
+        return v;
+    }
+
+    bool alnum(const std::string & s) { return s.size() == 1 && std::isalnum(static_cast< unsigned char >(s[0])); }
+
+    // Is b the digit or letter after a?
+    bool follows(const std::string & a, const std::string & b) { return alnum(a) && alnum(b) && b[0] == a[0] + 1; }
+
+    // The symbols of "0..9", or nothing if s is not of this form.
+    std::vector< std::string > range(const std::string & s)
+    {
+        for (const std::string dots : {"..", "…"})
+        {
+            if (s.size() != dots.size() + 2 || s.compare(1, dots.size(), dots) != 0) continue;
+            std::vector< std::string > v{s.substr(0, 1)};
+            while (v.back()[0] < s.back() && follows(v.back(), std::string(1, char(v.back()[0] + 1))))
+                v.push_back(std::string(1, char(v.back()[0] + 1)));
+            if (v.size() > 1 && v.back()[0] == s.back()) return v;
+        }
+        return {};
     }
 
     void one_symbol(const std::string & s, const std::string & line)
@@ -327,16 +370,22 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
 
     if (m.kind == Kind::DFA || m.kind == Kind::NFA)
     {
-        std::vector< std::string > parts = split_any(text, ", \t\r\n");
+        std::vector< std::string > parts = split_label(text);
         if (parts.empty() && m.kind == Kind::NFA) parts.push_back(EPSILON);
         for (const std::string & p : parts)
         {
-            Rule r;
-            if (!is_epsilon(p)) r.read = p;
-            else if (m.kind == Kind::DFA)
+            if (m.kind == Kind::DFA && is_epsilon(p))
                 throw std::invalid_argument("A DFA has to read a symbol in every move. Use the NFA tab for "
                                             + EPSILON + "-moves.");
-            add_unique(rules, r);
+            std::vector< std::string > symbols = range(p);
+            if (symbols.empty()) symbols.push_back(is_epsilon(p) ? "" : p);
+            for (const auto & e : escapes()) if (p == e.first) symbols[0] = e.second;
+            for (const std::string & a : symbols)
+            {
+                Rule r;
+                r.read = a;
+                add_unique(rules, r);
+            }
         }
         if (rules.empty())
             throw std::invalid_argument("Type at least one symbol.");
@@ -413,8 +462,35 @@ std::string rule_text(Kind kind, const Rule & r, const std::string & epsilon)
 std::string rules_text(Kind kind, const std::vector< Rule > & rules)
 {
     std::vector< std::string > parts;
-    for (const Rule & r : rules) parts.push_back(rule_text(kind, r, TYPED_EPSILON));
-    return join(parts, kind == Kind::DFA || kind == Kind::NFA ? ", " : "\n");
+    if (kind != Kind::DFA && kind != Kind::NFA)
+    {
+        for (const Rule & r : rules) parts.push_back(rule_text(kind, r, TYPED_EPSILON));
+        return join(parts, "\n");
+    }
+    for (const LabelPart & p : label_parts(rules))
+    {
+        std::string s = p.text == EPSILON ? TYPED_EPSILON : p.text;
+        if (p.first < p.last) s = rules[p.first].read + ".." + rules[p.last].read;
+        for (const auto & e : escapes()) if (rules[p.first].read == e.second) s = e.first;
+        parts.push_back(s);
+    }
+    return join(parts, ", ");
+}
+
+std::vector< LabelPart > label_parts(const std::vector< Rule > & rules)
+{
+    std::vector< LabelPart > parts;
+    const int n = int(rules.size());
+    for (int i = 0; i < n;)
+    {
+        int last = i;
+        while (last + 1 < n && follows(rules[last].read, rules[last + 1].read)) ++last;
+        if (last < i + 4) last = i;
+        const std::string a = rules[i].read.empty() ? EPSILON : rules[i].read;
+        parts.push_back({i, last, last > i ? a + "…" + rules[last].read : a});
+        i = last + 1;
+    }
+    return parts;
 }
 
 std::vector< std::string > code_points(const std::string & s)
@@ -455,6 +531,12 @@ std::vector< std::string > parse_word(const std::string & text,
     const std::string s = trim(text);
     if ((s == EPSILON || s == TYPED_EPSILON)
         && std::find(alphabet.begin(), alphabet.end(), s) == alphabet.end()) return {};
+    if (std::find(alphabet.begin(), alphabet.end(), SPACE) != alphabet.end())
+    {
+        std::string visible;
+        for (const std::string & c : code_points(text)) visible += c == " " ? SPACE : c;
+        return split_symbols(visible, alphabet);
+    }
     return split_symbols(s, alphabet);
 }
 

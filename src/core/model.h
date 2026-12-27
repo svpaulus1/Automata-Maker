@@ -22,6 +22,8 @@ namespace core
     const std::string EPSILON = "ε", TYPED_EPSILON = "~";
     // The same for the empty set, in regular expressions
     const std::string EMPTY_SET = "∅", TYPED_EMPTY_SET = "{}";
+    // The space as a symbol.  An ordinary space only separates symbols.
+    const std::string SPACE = "␣", TYPED_SPACE = "\\s";
     // True for both and for the other ways to type it: eps and epsilon.
     bool is_epsilon(const std::string & s);
 
@@ -112,7 +114,8 @@ namespace core
     //-------------------------------------------------------------------------
     // Text <-> rules
     //
-    //   DFA, NFA   a, b            symbols separated by commas or spaces
+    //   DFA, NFA   a, b            symbols separated by commas or spaces; 0..9 for
+    //                              all digits; \, \~ \\ and \s for , ~ \ and ␣
     //   PDA        a, X -> Y X     one move per line (or separated by ;)
     //   TM         0 -> X, R       one move per line (or separated by ;);
     //                              L, R, or N (also S) to stay
@@ -125,12 +128,22 @@ namespace core
     // All rules as one would type them, to be edited.
     std::string rules_text(Kind kind, const std::vector< Rule > & rules);
 
+    // The label of an arrow of a DFA or NFA.  Five or more digits or letters in
+    // a row are one part, such as 0…9; every other rule is a part of its own.
+    struct LabelPart
+    {
+        int first, last;                        // the rules it stands for
+        std::string text;
+    };
+    std::vector< LabelPart > label_parts(const std::vector< Rule > & rules);
+
     // Split text into symbols: at white space if there is any, otherwise by
     // longest match against `known`, falling back to single characters.
     std::vector< std::string > split_symbols(const std::string & text,
                                              const std::vector< std::string > & known);
 
-    // The symbols of an input.  ~ or ε alone is the empty word.
+    // The symbols of an input.  ~ or ε alone is the empty word.  Spaces only
+    // separate symbols, unless SPACE is in the alphabet.
     std::vector< std::string > parse_word(const std::string & text,
                                           const std::vector< std::string > & alphabet);
 

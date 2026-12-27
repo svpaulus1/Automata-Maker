@@ -155,7 +155,7 @@ TEST(Examples, AllAccepted)
     for (const TextExample & ex : grammar_examples())
         EXPECT_TRUE(run_grammar(ex.text, ex.spaced, ex.input).accepted);
     for (const TextExample & ex : regex_examples())
-        EXPECT_TRUE(run_regex(ex.text, ex.input).accepted);
+        EXPECT_TRUE(run_regex(ex.text, ex.input, ex.shorthand).accepted);
 }
 
 TEST(Run, FiniteAutomatonTraces)
@@ -225,9 +225,10 @@ TEST(Convert, KnownResultsAndLimits)
     EXPECT_EQ(regex_to_dfa("(a|b)*abb").machine.states.size(), std::size_t(4));
     for (const TextExample & ex : regex_examples())
     {
-        EXPECT_TRUE(accepts(regex_to_nfa(ex.text).machine, ex.input));
-        EXPECT_TRUE(accepts(regex_to_dfa(ex.text).machine, ex.input));
-        EXPECT_EQ(accepts(regex_to_dfa(ex.text).machine, ""), run_regex(ex.text, "").accepted);
+        const Machine n = regex_to_nfa(ex.text, ex.shorthand).machine, d = regex_to_dfa(ex.text, ex.shorthand).machine;
+        EXPECT_TRUE(accepts(n, ex.input));
+        EXPECT_TRUE(accepts(d, ex.input));
+        EXPECT_EQ(accepts(d, ""), run_regex(ex.text, "", ex.shorthand).accepted);
     }
     EXPECT_ANY_THROW(regex_to_dfa("(a|b"));
     std::string blowup = "(a|b)*a";
@@ -403,6 +404,213 @@ TEST(Regex, DerivativesAndTree)
     const Tree t = regex_tree("(a|b)*c");
     EXPECT_EQ(t[0].label, "·");
     EXPECT_EQ(t.size(), std::size_t(6));
+}
+
+// The compiler of Visual Studio cannot have raw strings inside the EXPECT macros.
+static const std::string PHONE = R"(^\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$)";
+
+TEST(Shorthand, PhoneNumbers)
+{
+    const Machine n = regex_to_nfa(PHONE, true).machine, d = regex_to_dfa(PHONE, true).machine;
+    for (const auto & m : {n, d}) EXPECT_TRUE(validate(m).empty());
+    for (const std::string w : {"5551234567", "555-123-4567", "555.123.4567", "555 123 4567", "(555)123-4567", "(555) 123-4567"})
+    {
+        EXPECT_TRUE(run_regex(PHONE, w, true).accepted) << w;
+        EXPECT_TRUE(accepts(n, w)) << w;
+        EXPECT_TRUE(accepts(d, w)) << w;
+    }
+    for (const std::string w : {"", "555-123-456", "555--123-4567", " 5551234567", "5551234567 ", "555 123  4567", "d{3}"})
+    {
+        EXPECT_FALSE(run_regex(PHONE, w, true).accepted) << w;
+        EXPECT_FALSE(accepts(d, w)) << w;
+    }
+    EXPECT_FALSE(run_regex(PHONE, "5551234567").accepted);          // ordinary symbols without shorthand
+
+    // the steps are in shorthand too
+    const RegexRun r = run_regex(PHONE, "(555) 123-4567", true);
+    ASSERT_EQ(r.steps.size(), 15u);
+    EXPECT_EQ(r.input[5], SPACE);
+    const std::string all = R"(\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})", after = R"(\d{3}[-.\s]?\d{4})";
+    EXPECT_EQ(r.steps[0].rest, all);
+    EXPECT_EQ(r.steps[6].rest, after);
+    EXPECT_EQ(r.steps[14].rest, EPSILON);
+
+    // and a class is one node of the tree
+    const Tree tree = regex_tree(PHONE, true);
+    int digits = 0, separators = 0;
+    for (const TreeNode & t : tree)
+    {
+        digits += t.label == "\\d";
+        separators += t.label == "[-.\\s]";
+    }
+    EXPECT_EQ(digits, 10);
+    EXPECT_EQ(separators, 2);
+}
+
+// What the expression means, how it is printed and what it is converted to,
+// compared with the regular expressions of C++.
+TEST(Shorthand, AgreesWithTheStandardLibrary)
+{
+    const std::vector< std::string > patterns{
+        "", "a", "a|b", "ab*|(ab)+", "a{2}", "a{2,}b?", "a{1,3}", "(ab){2,3}", "(a|b){2}", "((a+)?b)*", "(a{3})?b", "[ab]c?", "[^a]",
+        "[^ab]*", "[a-c]+", "[-a.]*", R"([\]\\^\-]+)", ".", "a.b", R"(\.a)", R"(\d+)", R"(\d+(\.\d\d)?)", R"(\w+\s\w+)", R"(\D\S)",
+        R"([\w.]+)", R"([^\d\s]*)", R"(\W+)", "^a$", "^a|b$", "a b", "~", "<a>", "a?b?0?", "(a*)*b", "(|a)b", R"(\bab\b)",
+        R"(a\b.b)", "(?=.*a)(?=.*b).*", "(?!a)[ab]+", "a(?!b).?"};
+    std::vector< std::string > inputs = words("ab", 4);
+    std::mt19937 rng(17);
+    const std::string letters = "aabbc0 0.-_~\\]^<>Z";
+    for (int i = 0; i < 250; ++i)
+    {
+        std::string w;
+        for (int k = 1 + int(rng() % 5); k > 0; --k) w += letters[rng() % letters.size()];
+        inputs.push_back(w);
+    }
+    for (const std::string & text : patterns)
+    {
+        const std::regex re(text);
+        const std::string shown = run_regex(text, "", true).steps[0].rest;
+        const bool printed = !regex_tree(text, true).empty() && shown != EPSILON;
+        const Machine n = regex_to_nfa(text, true).machine, d = regex_to_dfa(text, true).machine;
+        const std::vector< std::string > Sigma = input_alphabet(d);
+        const bool has_space = std::find(Sigma.begin(), Sigma.end(), SPACE) != Sigma.end();
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+        {
+            const std::string & w = inputs[i];
+            const bool in = std::regex_match(w, re);
+            // without a tree, every run computes the DFA again
+            if (printed || i % 25 == 0)
+            {
+                ASSERT_EQ(run_regex(text, w, true).accepted, in) << text << " on " << w;
+            }
+            if (printed)
+            {
+                ASSERT_EQ(run_regex(shown, w, true).accepted, in) << text << " as " << shown << " on " << w;
+            }
+            // on its own, ~ can be the empty string there; a space may only separate symbols
+            if (w == "~" || (w.find(' ') != std::string::npos && !has_space)) continue;
+            ASSERT_EQ(accepts(n, w), in) << text << " on " << w;
+            ASSERT_EQ(accepts(d, w), in) << text << " on " << w;
+        }
+    }
+}
+
+TEST(Shorthand, WhatCannotBeDoneIsExplained)
+{
+    auto message = [](const std::string & text, const std::string & input) -> std::string
+    {
+        try { run_regex(text, input, true); }
+        catch (const std::exception & e) { return e.what(); }
+        return "";
+    };
+    auto note = [](const std::string & text, bool shorthand)
+    {
+        std::string s;
+        regex_tree(text, shorthand, &s);
+        return s;
+    };
+    const std::string back = R"((a|b)\1)", tab = R"(a\tb)", look = "(?=.*a).*b";
+    EXPECT_NE(message("(a", "a").find("missing ')'"), std::string::npos);
+    EXPECT_NE(message(back, "aa").find("not regular"), std::string::npos);
+    EXPECT_NE(message("é+", "é").find("ASCII"), std::string::npos);
+    EXPECT_NE(message("a", "é").find("ASCII"), std::string::npos);
+    EXPECT_NE(message("a{9999}{9}", "a"), "");
+    EXPECT_NE(message(".{5000}", "a").find("too many"), std::string::npos);
+    EXPECT_ANY_THROW(regex_to_nfa(back, true));
+    EXPECT_ANY_THROW(regex_to_dfa("a{2500}", true));
+    EXPECT_EQ(message("(a|b)*", "ab"), "");
+
+    EXPECT_EQ(note(PHONE, true), "");
+    EXPECT_EQ(note("(a|b)*abb", false), "");
+    EXPECT_NE(note(tab, true).find("No input matches"), std::string::npos);
+    EXPECT_NE(note(look, true).find("no syntax tree"), std::string::npos);
+    EXPECT_NE(note("a{500}", true).find("too many nodes"), std::string::npos);
+    EXPECT_NE(note(std::string(500, 'a'), false).find("too many nodes"), std::string::npos);
+
+    // the steps of a lookahead are the states of the DFA that can be opened
+    const Machine d = regex_to_dfa(look, true).machine;
+    const RegexRun r = run_regex(look, "xab", true);
+    const Trace t = run(d, "xab");
+    EXPECT_TRUE(r.accepted);
+    ASSERT_EQ(r.steps.size(), 4u);
+    for (std::size_t i = 0; i < 4; ++i)
+        EXPECT_NE(r.steps[i].rest.find(d.state(t.steps[i].active.at(0))->name), std::string::npos) << i;
+    const std::string word = R"(\bcat\b)";
+    EXPECT_EQ(run_regex(word, "cow", true).steps.size(), 3u);           // stops at ∅
+    EXPECT_EQ(run_regex(word, "cow", true).steps.back().rest, EMPTY_SET);
+}
+
+TEST(Shorthand, IsRecognized)
+{
+    const std::string escaped = R"(\[a\]\{3\}\$)", digit = R"(\d+)", lookahead = "(?=a)b";
+    for (const std::string & text : {PHONE, digit, std::string("[a-z]+"), std::string("a{3}"), std::string("a{2,}"),
+                                     std::string("^ab"), std::string("ab$"), lookahead})
+        EXPECT_TRUE(looks_like_shorthand(text)) << text;
+    for (const std::string & text : {escaped, std::string("(a|b)*abb"), std::string("{}"), std::string("a|{}"), std::string("~"),
+                                     std::string("{a}"), std::string("")})
+        EXPECT_FALSE(looks_like_shorthand(text)) << text;
+    for (const TextExample & ex : regex_examples()) EXPECT_EQ(looks_like_shorthand(ex.text), ex.shorthand) << ex.title;
+}
+
+TEST(Shorthand, SpacesCanBeSymbols)
+{
+    EXPECT_EQ(parse_word("a b", {"a", "b"}), (std::vector< std::string >{"a", "b"}));
+    EXPECT_EQ(parse_word(" a b", {"a", "b", SPACE}), (std::vector< std::string >{SPACE, "a", SPACE, "b"}));
+    EXPECT_EQ(parse_word("", {"a", SPACE}), std::vector< std::string >{});
+
+    // also in the other notation, with a backslash
+    const std::string text = R"(a\ b)";
+    EXPECT_TRUE(run_regex(text, "a b").accepted);
+    EXPECT_FALSE(run_regex(text, "ab").accepted);
+    EXPECT_TRUE(accepts(regex_to_dfa(text).machine, "a b"));
+    EXPECT_TRUE(run_regex(fa_to_regex(regex_to_dfa(text).machine), "a b").accepted);
+}
+
+TEST(Labels, RangesAndEscapes)
+{
+    Machine m;
+    m.kind = Kind::NFA;
+    auto symbols = [&](const std::string & text)
+    {
+        std::vector< std::string > v;
+        for (const Rule & r : parse_rules(m, text)) v.push_back(r.read);
+        return v;
+    };
+    typedef std::vector< std::string > Symbols;
+    EXPECT_EQ(symbols("0..9"), (Symbols{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}));
+    EXPECT_EQ(symbols("0…3, x"), (Symbols{"0", "1", "2", "3", "x"}));
+    EXPECT_EQ(symbols("a..c b"), (Symbols{"a", "b", "c"}));
+    EXPECT_EQ(symbols("9..0"), (Symbols{"9..0"}));              // not a range
+    EXPECT_EQ(symbols("a..Z"), (Symbols{"a..Z"}));
+    EXPECT_EQ(symbols("Z..a"), (Symbols{"Z..a"}));
+    EXPECT_EQ(symbols("a,b"), (Symbols{"a", "b"}));
+    const std::string special = R"(\,, \~, \\, \s, ~)";
+    EXPECT_EQ(symbols(special), (Symbols{",", "~", "\\", SPACE, ""}));
+    EXPECT_EQ(symbols("\\"), Symbols{"\\"});
+
+    const auto digits = label_parts(parse_rules(m, "x, 0..9, ~, a..d"));
+    ASSERT_EQ(digits.size(), 7u);                               // a, b, c, d is short enough
+    EXPECT_EQ(digits[1].text, "0…9");
+    EXPECT_EQ(digits[1].first, 1);
+    EXPECT_EQ(digits[1].last, 10);
+    EXPECT_EQ(digits[2].text, EPSILON);
+
+    // editing a label without a change keeps every symbol
+    std::vector< Rule > all;
+    for (int c = 32; c < 127; ++c)
+    {
+        Rule r;
+        r.read = c == 32 ? SPACE : std::string(1, char(c));
+        all.push_back(r);
+    }
+    all.push_back(Rule());                                      // ε
+    const std::string text = rules_text(Kind::NFA, all);
+    EXPECT_EQ(parse_rules(m, text), all) << text;
+    EXPECT_NE(text.find("A..Z"), std::string::npos);
+
+    m.kind = Kind::DFA;
+    m.add_state(0, 0, true);
+    m.edges.push_back({0, 0, parse_rules(m, "0..9")});
+    EXPECT_NE(latex_picture(m, {}).find("$0, \\dots, 9$"), std::string::npos) << latex_picture(m, {});
 }
 
 TEST(Layout, StatesDoNotOverlap)

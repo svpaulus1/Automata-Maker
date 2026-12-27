@@ -32,6 +32,10 @@ namespace
             {"dfa", "DFA and NFA", {
                 {"", "What you type on the arrows"},
                 {"a, b", "Two moves: one that reads a and one that reads b."},
+                {"0..9", "A move for every digit; <code>a..z</code> works too. Five or more in a row are shown as 0&hellip;9."},
+                {"\\s &nbsp;&#x2423;", "The space as a symbol. Type <code>\\s</code>; the app shows it as &#x2423;. In "
+                                      "the input of such a machine, a space is a symbol too."},
+                {"\\, &nbsp;\\~ &nbsp;\\\\", "The symbols <code>,</code> and <code>~</code> and <code>\\</code> themselves."},
                 {"~ &nbsp;eps &nbsp;epsilon", "NFA only: a move that reads nothing. The app shows it as &epsilon;. "
                                               "Leaving the label blank means the same."},
                 {"", "Steps"},
@@ -60,7 +64,22 @@ namespace
                 {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
                 {"{}", "Matches nothing at all, not even the empty string. The app shows it as &empty;. For the two "
                        "characters { and }, type <code>\\{\\}</code>."},
+                {"", "What you type with <i>Shorthand</i> ticked"},
+                {"\\d &nbsp;\\w &nbsp;\\s", "A digit; a letter, digit or _; a space. The capitals <code>\\D \\W \\S</code> "
+                                             "are the opposite: any character but a digit, and so on."},
+                {".", "Any character. The characters are the printable ones of ASCII and the space."},
+                {"[a-z_]", "One character out of these: a to z or _. <code>[^a-z]</code> is one that is not in the list."},
+                {"a{3}", "a exactly 3 times. <code>a{3,}</code> is at least 3 times, <code>a{3,5}</code> 3 to 5 times."},
+                {"^ &nbsp;$", "The beginning and the end of the input. You can leave them out: the whole input has to "
+                              "match anyway."},
+                {"\\.", "The character . itself. This works for every character that is not a letter or digit."},
+                {"~ &nbsp;&lt; &nbsp;{}", "Ordinary characters here. For the empty string, use <code>()</code> or <code>?</code>."},
+                {"\\b &nbsp;(?=a) &nbsp;(?!a)", "The edge of a word; a must follow; a must not follow. These have no syntax "
+                                                "tree, and the steps show the states of the minimal DFA."},
+                {"(?i)", "Ignore upper and lower case from here on."},
+                {"\\1", "Not possible: the text of an earlier group again. No finite automaton can remember it."},
                 {"", "Tree and steps"},
+                {"&#x2423;", "The space, as a symbol."},
                 {"&middot;", "In the tree: one part after the other."},
                 {"What may still follow", "An expression for the rest of the input, given what has been read. If it is "
                                           "&empty;, the input can no longer match."},

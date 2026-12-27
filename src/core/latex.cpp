@@ -87,11 +87,20 @@ namespace
         Str s;
         lines = false;
         std::size_t length = 0;
-        for (const Rule & r : e.rules)
+        const bool list = m.kind == Kind::DFA || m.kind == Kind::NFA;
+        std::vector< std::pair< Str, std::size_t > > parts;     // and the length of each
+        if (list)
+            for (const LabelPart & p : label_parts(e.rules))
+                if (p.first == p.last) parts.push_back({math_or_epsilon(e.rules[p.first].read), code_points(p.text).size()});
+                else parts.push_back({latex_math(e.rules[p.first].read) + ", \\dots, "
+                                      + latex_math(e.rules[p.last].read), 7});
+        else
+            for (const Rule & r : e.rules)
+                parts.push_back({rule_math(m.kind, r), code_points(rule_text(m.kind, r)).size()});
+        for (const auto & part : parts)
         {
-            const Str rule = rule_math(m.kind, r);
-            const bool list = m.kind == Kind::DFA || m.kind == Kind::NFA;
-            const std::size_t n = code_points(rule_text(m.kind, r)).size() + 2;
+            const Str & rule = part.first;
+            const std::size_t n = part.second + 2;
             if (s.empty()) s = "$" + rule;
             else if (list && length + n <= LINE) s += ", " + rule;
             else

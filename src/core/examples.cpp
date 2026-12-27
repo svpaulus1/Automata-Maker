@@ -199,6 +199,14 @@ std::vector< TextExample > regex_examples()
         {"Whole words as symbols", "<if> <cond> <then> (<stmt>)+ <fi>", "if cond then stmt stmt fi", false,
          "Matches an if statement whose symbols are whole words: if, a condition, then, one or "
          "more statements, and fi.\n\n"
-         "In < > a word counts as one symbol. In the input, the words are separated by spaces."}};
+         "In < > a word counts as one symbol. In the input, the words are separated by spaces."},
+        {"Phone number (shorthand)", R"(^\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$)", "(555) 123-4567", false,
+         "Matches US phone numbers such as 5551234567, 555-123-4567 and (555) 123-4567.\n\n"
+         "\\(? is an optional parenthesis, \\d{3} three digits, and [-.\\s]? an optional hyphen, dot or space. "
+         "^ and $ are the beginning and the end; they change nothing here, because the whole input has to match anyway.\n\n"
+         "The parentheses do not have to come in pairs: (555-123-4567 matches too.", true},
+        {"Time of day (shorthand)", R"(([01]\d|2[0-3]):[0-5]\d)", "23:59", false,
+         "Matches the times from 00:00 to 23:59. After a 0 or 1 any digit can follow, after a 2 only 0 to 3.\n\n"
+         "To minimal DFA shows this as a picture: the paths for 0 or 1 and for 2 separate and meet again at the colon.", true}};
 }
 }

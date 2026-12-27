@@ -69,17 +69,27 @@ void auto_layout(Machine & m)
             place(layer);
         }
 
-    // leave room for the edge labels between columns
-    std::size_t longest = 0;
+    // Leave room for the edge labels between columns.  The symbols of a DFA or
+    // NFA share lines, so there the labels from one column to the next count.
+    const bool lists = m.kind == Kind::DFA || m.kind == Kind::NFA;
+    std::map< int, int > column;
+    for (std::size_t t = 0; t < layers.size(); ++t) for (int q : layers[t]) column[q] = int(t);
+    std::vector< std::size_t > longest(layers.size(), 1);
     for (const Edge & e : m.edges)
-        if (e.from != e.to)
-            for (const Rule & r : e.rules)
-                longest = std::max(longest, code_points(rule_text(m.kind, r)).size());
-    const double gap = std::min(80 + 7.0 * double(longest), 200.0);
+    {
+        if (e.from == e.to) continue;
+        std::size_t length = 0;
+        if (lists) for (const LabelPart & p : label_parts(e.rules)) length += code_points(p.text).size() + 2;
+        else for (const Rule & r : e.rules) length = std::max(length, code_points(rule_text(m.kind, r)).size());
+        const int left = std::min(column[e.from], column[e.to]), right = std::max(column[e.from], column[e.to]);
+        for (int t = 0; t < int(layers.size()); ++t)
+            if (!lists || (t == left && right == left + 1)) longest[t] = std::max(longest[t], length - (lists ? 2 : 0));
+    }
 
     double x = 0;
-    for (const auto & layer : layers)
+    for (std::size_t t = 0; t < layers.size(); ++t)
     {
+        const auto & layer = layers[t];
         double w = 0;
         for (int q : layer) w = std::max(w, state_width(m.state(q)->name));
         for (int q : layer)
@@ -87,7 +97,7 @@ void auto_layout(Machine & m)
             m.state(q)->x = x + w / 2;
             m.state(q)->y = y[q];
         }
-        x += w + gap;
+        x += w + std::min(80 + 7.0 * double(longest[t]), 200.0);
     }
 }
 }

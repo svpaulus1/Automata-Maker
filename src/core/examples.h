@@ -22,6 +22,7 @@ namespace core
         std::string input;
         bool spaced = false;                    // grammars only
         std::string description;
+        bool shorthand = false;                 // regexes only, see grammar.h
     };
 
     // The first example of every list is what a new window starts with.

@@ -40,7 +40,8 @@ add_library(core STATIC
     src/core/grammar.cpp    src/core/grammar.h
     src/core/latex.cpp      src/core/latex.h
     src/core/layout.cpp     src/core/layout.h
-    src/core/model.cpp      src/core/model.h)
+    src/core/model.cpp      src/core/model.h
+    src/core/shorthand.cpp  src/core/shorthand.h)
 target_include_directories(core PUBLIC src/core)
 target_link_libraries(core PRIVATE automata)
 

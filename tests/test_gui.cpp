@@ -27,6 +27,7 @@
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QHelpEvent>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -699,6 +700,125 @@ TEST_F(Gui, SaveAndOpenEveryKind)
     }
 }
 
+// The compiler of Visual Studio cannot have raw strings inside the EXPECT macros.
+static const QString PHONE = R"(^\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$)";
+
+TEST_F(Gui, RegexesCanBeWrittenInShorthand)
+{
+    RegexTab * tab = window.regexTab();
+    show(tab);
+    tab->newDocument();
+    auto * text = tab->findChild< QLineEdit * >("regex");
+    auto * hint = tab->findChild< QLabel * >("hint");
+    auto * shorthand = tab->findChild< QCheckBox * >("shorthand");
+    ASSERT_TRUE(text && hint && shorthand);
+    EXPECT_FALSE(shorthand->isChecked());
+    EXPECT_FALSE(hint->text().contains("Tick Shorthand"));
+
+    // typed without the tick, the app says what to do
+    QTest::keyClicks(text, PHONE);
+    EXPECT_TRUE(hint->text().contains("Tick Shorthand")) << hint->text().toStdString();
+    EXPECT_EQ(verdict("(555) 123-4567"), "Rejected");
+    tab->setSaved();
+    QTest::mouseClick(shorthand, Qt::LeftButton, {}, QPoint(8, shorthand->height() / 2));
+    EXPECT_TRUE(shorthand->isChecked());
+    EXPECT_TRUE(tab->isModified());
+    EXPECT_FALSE(hint->text().contains("Tick Shorthand"));
+    EXPECT_EQ(verdict("(555) 123-4567"), "Accepted");
+    EXPECT_EQ(verdict("555-123-456"), "Rejected");
+    EXPECT_EQ(verdict("5551234567 "), "Rejected");              // the space counts
+
+    // the machine reads the same input, whether its space is typed or shown
+    verdict("(555) 123-4567");
+    for (const char * button : {"To NFA", "To minimal DFA"})
+    {
+        show(tab);
+        press(button);
+        RunBar * run = window.currentTab()->runBar();
+        EXPECT_EQ(run->input(), QString("(555)␣123-4567"));
+        EXPECT_EQ(verdict(run->input()), "Accepted") << button;
+        EXPECT_EQ(verdict("(555) 123-4567"), "Accepted") << button;
+        EXPECT_EQ(verdict("(555)  123-4567"), "Rejected") << button;
+    }
+
+    // mistakes are explained in place
+    show(tab);
+    text->setText("[a-");
+    EXPECT_TRUE(hint->text().contains("Pattern")) << hint->text().toStdString();
+}
+
+// The regex of a machine is not in shorthand; undo brings both back.
+TEST_F(Gui, ConvertingBackLeavesShorthand)
+{
+    RegexTab * tab = window.regexTab();
+    auto * shorthand = tab->findChild< QCheckBox * >("shorthand");
+    show(tab);
+    tab->loadExample(5);
+    const QString before = tab->regex();
+    ASSERT_TRUE(shorthand->isChecked());
+    press("To minimal DFA");
+    press("To regex");
+    ASSERT_EQ(window.currentTab(), tab);
+    EXPECT_FALSE(shorthand->isChecked());
+    const QString after = tab->regex();
+    EXPECT_NE(after, before);
+    EXPECT_EQ(verdict("23:59"), "Accepted");
+    EXPECT_EQ(verdict("24:00"), "Rejected");
+    tab->undo();
+    EXPECT_EQ(tab->regex(), before);
+    EXPECT_TRUE(shorthand->isChecked());
+    EXPECT_EQ(verdict("23:59"), "Accepted");
+    tab->redo();
+    EXPECT_EQ(tab->regex(), after);
+    EXPECT_FALSE(shorthand->isChecked());
+}
+
+TEST_F(Gui, ShorthandIsSaved)
+{
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath("phone.automaton");
+    RegexTab * tab = window.regexTab();
+    show(tab);
+    tab->loadExample(4);
+    EXPECT_EQ(tab->regex(), PHONE);
+    ASSERT_TRUE(window.writeFile(tab, path, &error));
+    tab->loadExample(0);
+    EXPECT_FALSE(tab->findChild< QCheckBox * >("shorthand")->isChecked());
+    EXPECT_FALSE(tab->save().contains("version"));              // older versions can read this one
+    ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
+    EXPECT_TRUE(tab->findChild< QCheckBox * >("shorthand")->isChecked());
+    EXPECT_EQ(tab->regex(), PHONE);
+    EXPECT_EQ(verdict("555 123 4567"), "Accepted");
+
+    // 0.3 would read \d as d, so it must not open the file
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_EQ(QJsonDocument::fromJson(f.readAll()).object()["version"].toInt(), 3);
+}
+
+TEST_F(Gui, ManySymbolsShareALabel)
+{
+    Canvas * c = blank(Kind::DFA);
+    drop(c, {200, 200}, "state");
+    drop(c, {420, 200}, "accepting");
+    drag(c, c->statePoint(0, true), c->statePoint(1));
+    type(c, "0..9, \\s, \\,");
+    const std::string all = "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ␣, ,";
+    EXPECT_EQ(label(c, 0, 1), all);
+    EXPECT_EQ(verdict("7"), "Accepted");
+    EXPECT_EQ(verdict(" "), "Accepted");
+    EXPECT_EQ(verdict(","), "Accepted");
+    EXPECT_EQ(verdict("77"), "Rejected");
+
+    // the label opens as it was typed, and saving it again changes nothing
+    QTest::mouseDClick(c->viewport(), Qt::LeftButton, {}, c->edgePoint(0, 1));
+    ASSERT_TRUE(editor(c)->isVisible());
+    EXPECT_EQ(editor(c)->toPlainText().toStdString(), "0..9, \\s, \\,");
+    QTest::keyClick(editor(c), Qt::Key_Return);
+    EXPECT_EQ(label(c, 0, 1), all);
+}
+
 // Saving after a conversion must not overwrite the file that was open in the
 // tab the result went to.
 TEST_F(Gui, ConversionDetachesTheTargetFromItsFile)
@@ -843,7 +963,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab

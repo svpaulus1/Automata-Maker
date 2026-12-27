@@ -1,8 +1,7 @@
 #include "bridge.h"
 #include "grammar.h"
 #include "layout.h"
-
-#include "automata.h"
+#include "shorthand.h"
 
 #include <map>
 #include <set>
@@ -836,17 +835,17 @@ Str fa_to_regex(const Machine & m)
     return regex_text(r.str(), true);
 }
 
-Conversion regex_to_nfa(const Str & text)
+Conversion regex_to_nfa(const Str & text, bool shorthand)
 {
-    const ::Regex< Str > r = ::Regex< Str >::parse(library_regex(text));
-    Conversion c = from_nfa(r.to_NFA(), [](int q) { return "q" + std::to_string(q); });
+    const auto N = shorthand ? shorthand_nfa(text) : Rx::parse(library_regex(text)).to_NFA();
+    Conversion c = from_nfa(N, [](int q) { return "q" + std::to_string(q); });
     c.report = "Thompson's construction: " + std::to_string(c.machine.states.size()) + " states.";
     return c;
 }
 
-Conversion regex_to_dfa(const Str & text)
+Conversion regex_to_dfa(const Str & text, bool shorthand)
 {
-    const auto N = ::Regex< Str >::parse(library_regex(text)).to_NFA();
+    const auto N = shorthand ? shorthand_nfa(text) : Rx::parse(library_regex(text)).to_NFA();
     check_subsets(N, 2000);
     Conversion c = from_dfa(N.to_DFA().minimize().renumber(),
                             [](int q) { return "q" + std::to_string(q); });

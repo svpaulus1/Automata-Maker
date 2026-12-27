@@ -106,8 +106,8 @@ namespace core
     Conversion renumber(const Machine & m);         // q0, q1, ... from the start
     std::string fa_to_regex(const Machine & m);     // state elimination
 
-    Conversion regex_to_nfa(const std::string & regex);     // Thompson
-    Conversion regex_to_dfa(const std::string & regex);     // minimal DFA
+    Conversion regex_to_nfa(const std::string & regex, bool shorthand = false);     // Thompson
+    Conversion regex_to_dfa(const std::string & regex, bool shorthand = false);     // minimal DFA
     Conversion grammar_to_pda(const std::string & text, bool spaced);
 }
 

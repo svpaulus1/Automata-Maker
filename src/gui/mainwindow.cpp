@@ -216,7 +216,7 @@ bool MainWindow::readFile(const QString & path, QString * error)
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     const QString format = o["format"].toString();
     if (format != FORMAT && format != OLD_FORMAT) { *error = tr("This is not an automaton file."); return false; }
-    if (o["version"].toInt() > 2) { *error = tr("This file was made by a newer version."); return false; }
+    if (o["version"].toInt() > 3) { *error = tr("This file was made by a newer version."); return false; }
     for (int i = 0; i < tabs_->count(); ++i)
     {
         auto * tab = static_cast< DocumentTab * >(tabs_->widget(i));

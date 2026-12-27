@@ -7,6 +7,7 @@
 #include "documenttab.h"
 #include "grammar.h"
 
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QTabWidget;
@@ -39,12 +40,15 @@ public:
 
 private:
     void setModified(bool on);
-    void start(const QString & text, const QString & input, const QString & description);
+    void start(const QString & text, bool shorthand, const QString & input, const QString & description);
     void textChanged();
     void compute();
     void showStep(int index, int msec);
 
     QLineEdit * text_;
+    QCheckBox * shorthand_;
+    // the last change from shorthand to the other notation by setRegex()
+    QString before_, after_;
     QLabel * error_;
     TreeView * tree_;
     QTabWidget * info_;
