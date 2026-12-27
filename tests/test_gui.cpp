@@ -1037,7 +1037,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> YX", "a, X -> Y Z0", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab

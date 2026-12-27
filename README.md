@@ -34,7 +34,7 @@ is included as a git submodule.
 | Machine | Write | Example |
 |---|---|---|
 | DFA, NFA | symbols | `a, b` (`~` in an NFA for ε) |
-| PDA | `read, pop -> push` | `a, X -> Y X` (the first pushed symbol becomes the top) |
+| PDA | `read, pop -> push` | `a, X -> YX` (Y, the symbol on the left, becomes the top; longer names need a space: `Y Z0`) |
 | TM | `read -> write, L, R or N` | `0 -> X, R` (`N` keeps the head where it is) |
 
 PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
@@ -43,7 +43,7 @@ Many similar moves can be typed as one, on the arrows of all machines:
 
 | Type | for |
 |---|---|
-| `0..9`, `a..f` | all of these digits or letters: `a..z, _` in a DFA, `0..9, X -> Y X` in a PDA, `0..9 -> R` in a TM |
+| `0..9`, `a..f` | all of these digits or letters: `a..z, _` in a DFA, `0..9, X -> YX` in a PDA, `0..9 -> R` in a TM |
 | `0, 1 -> R` | several moves of a TM that write the same symbol or leave the cell as it is |
 | `a..z, a..z -> ~` | the same letter in both places: read a and pop a, read b and pop b, ... |
 | `a..z -> A..Z, R` | a becomes A, b becomes B, ... |

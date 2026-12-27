@@ -967,7 +967,7 @@ void Canvas::editEdge(int from, int to)
     {
         case Kind::DFA: hint = tr("Symbols, e.g.  a, b  or  0..9\nEnter saves, Esc cancels"); break;
         case Kind::NFA: hint = tr("Symbols, e.g.  a, b  or  0..9.  Leave blank or type ~ or eps for ε (read nothing).\nEnter saves, Esc cancels"); break;
-        case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
+        case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> YX\n"
                                   "~ or eps is ε (nothing), 0..9 is every digit.\n"
                                   "Shift+Enter for another move."); break;
         case Kind::TM:  hint = tr("read -> write, L, R or N (stay)   e.g.  0 -> X, R\n"

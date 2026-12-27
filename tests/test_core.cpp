@@ -675,6 +675,9 @@ TEST(Labels, RangesInAPda)
     EXPECT_EQ(rules[0].read, ",");
     EXPECT_EQ(rules[0].pop, SPACE);
     EXPECT_EQ(rules[0].push, (std::vector< std::string >{"~", ","}));
+    // a space only separates symbols, it is not pushed
+    EXPECT_EQ(parse_rules(m, "a, X -> Y X"), parse_rules(m, "a, X -> YX"));
+    EXPECT_EQ(parse_rules(m, "a, X -> Y Z0").at(0).push, (std::vector< std::string >{"Y", "Z0"}));
     // "Y, X" and "Y,X" are both Y on top of X
     EXPECT_EQ(shown("a, X -> Y, X"), "a, X → YX");
     EXPECT_EQ(shown("a, X -> Y,X"), "a, X → YX");
