@@ -906,6 +906,31 @@ TEST_F(Gui, FilesFromBeforeTheRenameStillOpen)
     EXPECT_TRUE(f.readAll().contains("\"automata-maker\""));
 }
 
+// The blank used to be B.  Machines from then keep it.
+TEST_F(Gui, SavedTuringMachinesKeepTheirBlank)
+{
+    Canvas * c = blank(Kind::TM);
+    EXPECT_EQ(c->machine().blank, "#");
+    QTemporaryDir dir;
+    const QString path = dir.filePath("old.automaton");
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write("{\"format\":\"automata-maker\",\"version\":1,\"type\":\"tm\",\"blank\":\"B\",\"alphabet\":[\"a\"],\"start\":0,"
+            "\"states\":[{\"id\":0,\"name\":\"p\"},{\"id\":1,\"name\":\"q\",\"accepting\":true,\"x\":200}],\"edges\":["
+            "{\"from\":0,\"to\":0,\"moves\":[{\"read\":\"a\",\"write\":\"a\",\"move\":\"R\"}]},"
+            "{\"from\":0,\"to\":1,\"moves\":[{\"read\":\"B\",\"write\":\"B\",\"move\":\"R\"}]}]}");
+    f.close();
+    QString error;
+    ASSERT_TRUE(window.readFile(path, &error)) << error.toStdString();
+    c = canvas(Kind::TM);
+    EXPECT_EQ(c->machine().blank, "B");
+    show(window.machineTab(Kind::TM));
+    EXPECT_EQ(verdict("aa"), "Accepted");
+    EXPECT_EQ(window.machineTab(Kind::TM)->save()["blank"].toString(), "B");
+    window.machineTab(Kind::TM)->newDocument();
+    EXPECT_EQ(c->machine().blank, "#");
+}
+
 TEST_F(Gui, FilesAreSavedInTheDefaultFolder)
 {
     // unless the user chooses another one

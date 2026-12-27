@@ -454,7 +454,8 @@ std::vector< Problem > validate(const Machine & m)
     if (m.kind == Kind::TM)
         for (const std::string & a : m.alphabet)
             if (a == m.blank)
-                fatal("The blank symbol " + m.blank + " cannot be an input symbol.");
+                fatal("The blank symbol " + m.blank + " cannot be an input symbol. Choose another blank "
+                      "under Settings.");
 
     bool any_accepting = false;
     for (const State & s : m.states) any_accepting = any_accepting || s.accepting;

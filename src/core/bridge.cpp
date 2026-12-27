@@ -656,6 +656,8 @@ Trace run(const Machine & m, const Str & input, View view)
         if (!is_member(a, to_set(Sigma)))
         {
             t.summary = a + " is not in the input alphabet {" + join(Sigma, ", ") + "}.";
+            if (m.kind == Kind::TM && a == m.blank)
+                t.summary = a + " is the blank symbol. To use it in the input, choose another blank under Settings.";
             return t;
         }
     if (m.kind == Kind::PDA && w.size() > MAX_WORD)

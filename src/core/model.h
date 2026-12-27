@@ -76,7 +76,7 @@ namespace core
 
         std::string bottom = "Z";               // PDA: initial stack symbol
         bool empty_stack = false;               // PDA: accept by empty stack
-        std::string blank = "B";                // TM
+        std::string blank = "#";                // TM
 
         std::string description;                // what it is for, in the user's words
 

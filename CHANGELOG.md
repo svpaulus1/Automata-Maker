@@ -13,6 +13,7 @@
 
 ### Changed
 
+- Turing machine: the blank symbol of a new machine is `#` instead of `B`, because `B` is often needed as a letter. Saved machines keep the blank they have.
 - Turing machine: moves on the same arrow that write the same symbol, or leave the cell as it is, share a line, such as `0, 1 → R`.
 - Converted machines get more room between the states where the labels are long, and a loop moves to the other side if its label would cover a state.
 

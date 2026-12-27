@@ -158,13 +158,11 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        "Replaces small letters by capital letters. The answer is on the tape when the machine "
                        "halts.\n\n"
                        "a..z -> A..Z, R is short for 26 moves: a becomes A, b becomes B and so on. "
-                       "A..Z, 0..9, _ -> R goes past everything that can stay.\n\n"
-                       "The blank is # here, because B is a letter.",
+                       "A..Z, 0..9, _ -> R goes past everything that can stay.",
                        {"write", "done"}, {"done"},
                                      {{"write", "write", "a..z -> A..Z, R; A..Z, 0..9, _ -> R"},
                                       {"write", "done", "# -> N"}},
                                      parse_alphabet(kind, "a..z, A..Z, 0..9, _"));
-            capitals.blank = "#";
             return {
                 {"0ⁿ1ⁿ",
                  build(kind, "Accepts words with some 0s followed by equally many 1s, such as 0011.\n\n"
@@ -174,7 +172,7 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"q0", "q1", "0 -> X, R"}, {"q1", "q1", "0 -> 0, R; Y -> Y, R"},
                         {"q1", "q2", "1 -> Y, L"}, {"q2", "q2", "0 -> 0, L; Y -> Y, L"},
                         {"q2", "q0", "X -> X, R"}, {"q0", "q3", "Y -> Y, R"},
-                        {"q3", "q3", "Y -> Y, R"}, {"q3", "q4", "B -> B, R"}}, {"0", "1"}),
+                        {"q3", "q3", "Y -> Y, R"}, {"q3", "q4", "# -> #, R"}}, {"0", "1"}),
                  "0011"},
                 {"Binary increment",
                  build(kind, "Adds 1 to a binary number: 1011 becomes 1100. The answer is on the tape when the "
@@ -182,8 +180,8 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        "\"right\" goes to the last digit. \"carry\" turns 1s into 0s from right to left, until "
                        "it finds a 0 or a blank to turn into 1.",
                        {"right", "carry", "done"}, {"done"},
-                       {{"right", "right", "0 -> 0, R; 1 -> 1, R"}, {"right", "carry", "B -> B, L"},
-                        {"carry", "carry", "1 -> 0, L"}, {"carry", "done", "0 -> 1, L; B -> 1, L"}},
+                       {{"right", "right", "0 -> 0, R; 1 -> 1, R"}, {"right", "carry", "# -> #, L"},
+                        {"carry", "carry", "1 -> 0, L"}, {"carry", "done", "0 -> 1, L; # -> 1, L"}},
                        {"0", "1"}),
                  "1011"},
                 {"Busy beaver (starts on an empty tape)", beaver, ""},

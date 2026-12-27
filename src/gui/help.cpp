@@ -141,7 +141,8 @@ namespace
                 {"0..9 -&gt; X, R", "A move for every digit. Five or more in a row are shown as 0&hellip;9."},
                 {"a..z -&gt; A..Z, R", "26 moves: a becomes A, b becomes B, and so on. Both ranges have to be equally long."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
-                {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
+                {"#", "The blank: what is in a cell that has never been written. You can change it under Settings, "
+                      "for example if you need # as an input symbol."},
                 {"", "Steps"},
                 {"01[1]0", "The tape. The brackets are around the cell under the head."},
                 {"", "Definition"},

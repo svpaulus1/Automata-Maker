@@ -297,12 +297,37 @@ TEST(Run, TuringMachines)
     Machine loop;
     loop.kind = Kind::TM;
     const int q = loop.add_state(0, 0);
-    loop.edges.push_back({q, q, parse_rules(loop, "B -> X, R")});
+    loop.edges.push_back({q, q, parse_rules(loop, "# -> X, R")});
     const Trace t = run(loop, "");
     EXPECT_TRUE(t.verdict == Verdict::UNDECIDED);
     EXPECT_EQ(t.steps.size(), TM_SHOWN_STEPS + 1);
-    loop.alphabet = {"B"};
+    loop.alphabet = {"#"};
     EXPECT_ANY_THROW(run(loop, ""));
+}
+
+// The blank is # unless the user chooses another symbol.
+TEST(Run, TheBlankOfATuringMachine)
+{
+    Machine m;                                              // changes every letter to B and halts on the blank
+    m.kind = Kind::TM;
+    const int p = m.add_state(0, 0), q = m.add_state(150, 0);
+    m.start = p;
+    m.state(q)->accepting = true;
+    m.edges.push_back({p, p, parse_rules(m, "a, b, B -> B, R")});
+    m.edges.push_back({p, q, parse_rules(m, "# -> N")});
+    EXPECT_EQ(m.blank, "#");
+    EXPECT_EQ(join(input_alphabet(m), " "), "B a b");
+    const Trace t = run(m, "aBb");
+    EXPECT_TRUE(t.verdict == Verdict::ACCEPTED);
+    EXPECT_EQ(t.output, "BBB");
+    EXPECT_NE(definition(m).find("#"), std::string::npos);
+
+    // # in the input needs another blank, and the message says so
+    EXPECT_NE(run(m, "a#b").summary.find("choose another blank"), std::string::npos);
+    m.blank = "_";
+    m.edges[0].rules = parse_rules(m, "a, b, # -> R");
+    m.edges[1].rules = parse_rules(m, "_ -> N");
+    EXPECT_TRUE(run(m, "a#b").verdict == Verdict::ACCEPTED);
 }
 
 // N: the head stays where it is.
@@ -330,8 +355,8 @@ TEST(Run, TuringMachinesThatStay)
     EXPECT_TRUE(run(m, "").verdict == Verdict::REJECTED);
 
     // staying next to blanks, on both ends of the tape
-    m.edges[0].rules = parse_rules(m, "a -> B, N");
-    m.edges[1].rules = parse_rules(m, "B -> B, L");
+    m.edges[0].rules = parse_rules(m, "a -> #, N");
+    m.edges[1].rules = parse_rules(m, "# -> #, L");
     const Trace blank = run(m, "a");
     EXPECT_TRUE(blank.verdict == Verdict::ACCEPTED);
     ASSERT_EQ(blank.steps.size(), 3u);
