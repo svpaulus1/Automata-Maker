@@ -32,6 +32,11 @@ namespace
             {"dfa", "DFA and NFA", {
                 {"", "What you type on the arrows"},
                 {"a, b", "Two moves: one that reads a and one that reads b."},
+                {"0..9", "A move for every digit; <code>a..z</code> works too, or a part such as <code>a..f</code>. Five "
+                         "or more in a row are shown as 0&hellip;9."},
+                {"\\s &nbsp;&#x2423;", "The space as a symbol. Type <code>\\s</code>; the app shows it as &#x2423;. In "
+                                      "the input of such a machine, a space is a symbol too."},
+                {"\\, &nbsp;\\~ &nbsp;\\\\", "The symbols <code>,</code> and <code>~</code> and <code>\\</code> themselves."},
                 {"~ &nbsp;eps &nbsp;epsilon", "NFA only: a move that reads nothing. The app shows it as &epsilon;. "
                                               "Leaving the label blank means the same."},
                 {"", "Steps"},
@@ -60,7 +65,22 @@ namespace
                 {"&lt;if&gt;", "One symbol with the name if. In the input, separate such symbols by spaces."},
                 {"{}", "Matches nothing at all, not even the empty string. The app shows it as &empty;. For the two "
                        "characters { and }, type <code>\\{\\}</code>."},
+                {"", "What you type with <i>Shorthand</i> ticked"},
+                {"\\d &nbsp;\\w &nbsp;\\s", "A digit; a letter, digit or _; a space. The capitals <code>\\D \\W \\S</code> "
+                                             "are the opposite: any character but a digit, and so on."},
+                {".", "Any character. The characters are the printable ones of ASCII and the space."},
+                {"[a-z_]", "One character out of these: a to z or _. <code>[^a-z]</code> is one that is not in the list."},
+                {"a{3}", "a exactly 3 times. <code>a{3,}</code> is at least 3 times, <code>a{3,5}</code> 3 to 5 times."},
+                {"^ &nbsp;$", "The beginning and the end of the input. You can leave them out: the whole input has to "
+                              "match anyway."},
+                {"\\.", "The character . itself. This works for every character that is not a letter or digit."},
+                {"~ &nbsp;&lt; &nbsp;{}", "Ordinary characters here. For the empty string, use <code>()</code> or <code>?</code>."},
+                {"\\b &nbsp;(?=a) &nbsp;(?!a)", "The edge of a word; a must follow; a must not follow. These have no syntax "
+                                                "tree, and the steps show the states of the minimal DFA."},
+                {"(?i)", "Ignore upper and lower case from here on."},
+                {"\\1", "Not possible: the text of an earlier group again. No finite automaton can remember it."},
                 {"", "Tree and steps"},
+                {"&#x2423;", "The space, as a symbol."},
                 {"&middot;", "In the tree: one part after the other."},
                 {"What may still follow", "An expression for the rest of the input, given what has been read. If it is "
                                           "&empty;, the input can no longer match."},
@@ -93,6 +113,9 @@ namespace
                                    "type <code>eps</code> or <code>epsilon</code>."},
                 {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
                 {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
+                {"0..9, ~ -&gt; X", "A move for every digit: each one puts an X on the stack."},
+                {"a..z, a..z -&gt; ~", "26 moves. Ranges in the same move go through their symbols together, so this reads "
+                                    "a and removes a, reads b and removes b, and so on. They have to be equally long."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
                 {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
                 {"", "Steps"},
@@ -113,8 +136,13 @@ namespace
                 {"L &nbsp;R", "Move the head one cell to the left or to the right."},
                 {"N", "Neutral: the head stays where it is. You can also type <code>S</code> (stay)."},
                 {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
+                {"0, 1 -&gt; R", "Two moves with the same action. Moves on one arrow that write the same symbol, or leave "
+                              "the cell as it is, are shown like this too."},
+                {"0..9 -&gt; X, R", "A move for every digit. Five or more in a row are shown as 0&hellip;9."},
+                {"a..z -&gt; A..Z, R", "26 moves: a becomes A, b becomes B, and so on. Both ranges have to be equally long."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
-                {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
+                {"#", "The blank: what is in a cell that has never been written. You can change it under Settings, "
+                      "for example if you need # as an input symbol."},
                 {"", "Steps"},
                 {"01[1]0", "The tape. The brackets are around the cell under the head."},
                 {"", "Definition"},

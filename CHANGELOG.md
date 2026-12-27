@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- Regular expressions in shorthand: tick Shorthand in the Regex tab to use `\d`, `\w`, `\s`, `.`, `[a-z]`, `{3}`, `^`, `$` and more. The tab suggests it when an expression looks like shorthand. There are two new examples.
+- `0..9` or `a..z` on an arrow stands for all of these symbols, in all four machines and in the box for extra symbols. Five or more digits or letters in a row are shown as `0…9`, also in LaTeX.
+- Several ranges in one move go through their symbols together: `a..z, a..z -> ~` in a PDA pops the letter that it reads, and `a..z -> A..Z, R` in a Turing machine writes the capital letter.
+- Turing machine: `0, 1 -> R` is short for one move for each symbol.
+- An example with ranges for DFAs, PDAs and Turing machines.
+- A space can be a symbol. It is shown as `␣` and typed as `\s` on an arrow. In the same way, `\,` and `\~` are the symbols `,` and `~`.
+
+### Changed
+
+- Turing machine: the blank symbol of a new machine is `#` instead of `B`, because `B` is often needed as a letter. Saved machines keep the blank they have.
+- Turing machine: moves on the same arrow that write the same symbol, or leave the cell as it is, share a line, such as `0, 1 → R`.
+- Converted machines get more room between the states where the labels are long, and a loop moves to the other side if its label would cover a state.
+
+### Fixed
+
+- `\` before a space in a regular expression could never match, because a space in the input only separated symbols.
+- The symbol `,` could not be typed on the arrows of a PDA or Turing machine, and editing a label that had it did not work. It is typed as `\,`.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

@@ -7,7 +7,7 @@ is included as a git submodule.
 | Tab | What you can do |
 |---|---|
 | DFA, NFA | draw and run, an NFA also one move at a time; convert to each other and to a regex; minimize; complement |
-| Regex | syntax tree; matching step by step with derivatives; convert to an NFA or minimal DFA |
+| Regex | textbook notation or shorthand (`\d`, `[a-z]`, `{3}`); syntax tree; matching step by step with derivatives; convert to an NFA or minimal DFA |
 | Grammar (CFG) | leftmost and rightmost derivations with a growing parse tree; CYK table; shift-reduce (SLR) parser; convert to a PDA |
 | PDA | draw and run with an animated stack, or follow all guesses at once; see whether it is deterministic; accept by final state or empty stack |
 | Turing machine | draw and run; the tape slides under the head as cells are rewritten |
@@ -39,11 +39,29 @@ is included as a git submodule.
 
 PDA and TM labels take one move per line (Shift+Enter) or separated by `;`.
 
+Many similar moves can be typed as one, on the arrows of all machines:
+
+| Type | for |
+|---|---|
+| `0..9`, `a..f` | all of these digits or letters: `a..z, _` in a DFA, `0..9, X -> Y X` in a PDA, `0..9 -> R` in a TM |
+| `0, 1 -> R` | several moves of a TM that write the same symbol or leave the cell as it is |
+| `a..z, a..z -> ~` | the same letter in both places: read a and pop a, read b and pop b, ... |
+| `a..z -> A..Z, R` | a becomes A, b becomes B, ... |
+
 Type `~` for the empty string; the app shows it as ε. In a PDA it works for any
 part of a move, and popping ε leaves the stack as it is. Regular expressions and
 grammars use it too. On the arrows of an NFA or PDA, `eps` and `epsilon` work as
 well. In a regular expression, `{}` is ∅, which matches nothing at all. F1 explains
 these and all other symbols.
+
+**Regular expressions**
+
+The Regex tab reads the notation of the textbooks: `(a|b)*abb`, where every other
+character is a symbol. Tick *Shorthand* for the notation of most programming
+languages, as in `^\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$`. The two are separate because
+`.`, `[`, `{`, `^` and the space mean different things in them. With shorthand, every
+character of the input is a symbol, also a space, which is shown as ␣. Backreferences
+such as `\1` are not possible, because no finite automaton can do them.
 
 **Running**
 

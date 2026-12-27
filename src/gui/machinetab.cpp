@@ -331,8 +331,8 @@ QWidget * MachineTab::buildSide()
     form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     form->setVerticalSpacing(6);
     alphabet_ = new QLineEdit;
-    alphabet_->setToolTip(kind_ == Kind::TM ? tr("Input symbols. Empty: every tape symbol except the blank.")
-                                            : tr("Extra input symbols, besides the ones on the arrows."));
+    alphabet_->setToolTip(kind_ == Kind::TM ? tr("Input symbols, e.g. a, b or 0..9. Empty: every tape symbol except the blank.")
+                                            : tr("Extra input symbols, besides the ones on the arrows, e.g. a, b or 0..9."));
     form->addRow(kind_ == Kind::TM ? tr("Input alphabet") : tr("Extra symbols"), alphabet_);
     if (kind_ == Kind::PDA)
     {
@@ -449,7 +449,7 @@ void MachineTab::apply(const core::Machine & m)
     current_ = m;
     if (canvas_->machine() != m) canvas_->setMachine(m);
 
-    alphabet_->setText(qs(core::join(m.alphabet, " ")));
+    alphabet_->setText(qs(core::alphabet_text(m.alphabet)));
     if (bottom_) bottom_->setText(qs(m.bottom));
     if (accept_) accept_->setCurrentIndex(m.empty_stack ? 1 : 0);
     if (blank_) blank_->setText(qs(m.blank));
@@ -516,10 +516,7 @@ void MachineTab::replaceMachine(const core::Machine & m, const QString & input, 
 void MachineTab::settingsEdited()
 {
     core::Machine m = canvas_->machine();
-    m.alphabet = core::split_symbols(alphabet_->text().replace(',', ' ').toStdString(), {});
-    // ~ is not a symbol, except on the tape of a Turing machine
-    if (kind_ != Kind::TM)
-        m.alphabet.erase(std::remove_if(m.alphabet.begin(), m.alphabet.end(), core::is_epsilon), m.alphabet.end());
+    m.alphabet = core::parse_alphabet(kind_, alphabet_->text().toStdString());
     auto symbol = [this](QLineEdit * e, std::string & value)
     {
         if (!e) return;

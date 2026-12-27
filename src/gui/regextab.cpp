@@ -5,6 +5,7 @@
 #include "theme.h"
 #include "treeview.h"
 
+#include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -32,7 +33,12 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     text_->setObjectName("regex");
     text_->setPlaceholderText(tr("Regular expression, e.g. (a|b)*abb"));
     text_->setFont(theme::mono(14));
+    shorthand_ = new QCheckBox(tr("Shorthand"));
+    shorthand_->setObjectName("shorthand");
+    shorthand_->setToolTip(tr("On:  \\d, [a-z], {3}, . and ^ $ mean the same as in most programming languages.\n"
+                              "Off:  the notation of the textbooks, where . [ ] { } ^ $ are ordinary symbols."));
     error_ = new QLabel;
+    error_->setObjectName("hint");
     error_->setTextFormat(Qt::PlainText);
     error_->setWordWrap(true);
     tree_ = new TreeView(tr("The syntax tree of the expression appears here."));
@@ -49,7 +55,9 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     top->setContentsMargins(12, 12, 12, 4);
     top->setSpacing(6);
     top->addWidget(text_, 1);
-    auto convert = [&](const QString & label, const QString & tip, core::Conversion (*f)(const std::string &))
+    top->addWidget(shorthand_);
+    top->addSpacing(6);
+    auto convert = [&](const QString & label, const QString & tip, core::Conversion (*f)(const std::string &, bool))
     {
         auto * b = new QPushButton(label);
         b->setToolTip(tip);
@@ -57,9 +65,11 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
         {
             try
             {
-                core::Conversion c = f(regex().toStdString());
+                core::Conversion c = f(regex().toStdString(), shorthand_->isChecked());
                 c.machine.description = description_->toPlainText().toStdString();
-                emit machineProduced(c.machine, run_->input(), qs(c.report));
+                QString input = run_->input();
+                if (shorthand_->isChecked()) input.replace(" ", qs(core::SPACE));   // a symbol like any other
+                emit machineProduced(c.machine, input, qs(c.report));
             }
             catch (const std::exception & e) { run_->showError(QString::fromUtf8(e.what())); }
         });
@@ -90,7 +100,13 @@ RegexTab::RegexTab(QWidget * parent) : DocumentTab(parent)
     box->addWidget(tape_);
     box->addWidget(run_);
 
-    connect(text_, &QLineEdit::textChanged, this, &RegexTab::textChanged);
+    connect(text_, &QLineEdit::textChanged, this, [this](const QString & t)
+    {
+        // undo and redo of setRegex() also change the notation
+        if (!before_.isEmpty() && (t == before_ || t == after_)) shorthand_->setChecked(t == before_);
+        textChanged();
+    });
+    connect(shorthand_, &QCheckBox::clicked, this, &RegexTab::textChanged);
     connect(description_, &QPlainTextEdit::textChanged, this, [this] { setModified(true); });
     connect(text_, &QLineEdit::returnPressed, run_, &RunBar::run);
     connect(run_, &RunBar::runRequested, this, &RegexTab::compute);
@@ -112,18 +128,33 @@ void RegexTab::textChanged()
     setModified(true);
     run_->reset();
     core::Tree tree;
-    QString message = tr("| means or, * + ? repeat, ~ is ε, the empty string, \\ before a character "
-                         "takes it literally, <word> is one symbol. Press F1 for more.");
-    bool bad = false;
-    try { if (!regex().trimmed().isEmpty()) tree = core::regex_tree(regex().toStdString()); }
-    catch (const std::exception & e) { message = QString::fromUtf8(e.what()); bad = true; }
+    const bool shorthand = shorthand_->isChecked();
+    QString message = shorthand
+        ? tr("\\d is a digit, \\w a letter, digit or _, \\s a space, . any character, [a-z] one of these, {3} three times. "
+             "\\ before other characters takes them literally. Press F1 for more.")
+        : tr("| means or, * + ? repeat, ~ is ε, the empty string, \\ before a character "
+             "takes it literally, <word> is one symbol. Press F1 for more.");
+    QColor color = theme::MUTED;
+    std::string note;
+    try { if (!regex().trimmed().isEmpty()) tree = core::regex_tree(regex().toStdString(), shorthand, &note); }
+    catch (const std::exception & e) { note = e.what(); color = theme::BAD; }
+    if (!note.empty()) message = qs(note);
+    if (!shorthand && core::looks_like_shorthand(regex().toStdString()))
+    {
+        message = tr("This looks like shorthand. Tick Shorthand to give \\d, [a-z], {3}, ^ and $ their usual meaning; "
+                     "without it they are ordinary symbols.");
+        color = theme::PRIMARY;
+    }
     error_->setText(message);
-    error_->setStyleSheet(QString("color: %1;").arg((bad ? theme::BAD : theme::MUTED).name()));
+    error_->setStyleSheet(QString("color: %1;").arg(color.name()));
     tree_->setTree(tree);
 }
 
 void RegexTab::setRegex(const QString & text, const QString & input, const QString & description)
 {
+    before_ = shorthand_->isChecked() ? regex() : QString();
+    after_ = text;
+    shorthand_->setChecked(false);
     // selecting and inserting (rather than setText) keeps the undo history
     text_->selectAll();
     text_->insert(text);
@@ -132,8 +163,10 @@ void RegexTab::setRegex(const QString & text, const QString & input, const QStri
     run_->setInput(input);
 }
 
-void RegexTab::start(const QString & text, const QString & input, const QString & description)
+void RegexTab::start(const QString & text, bool shorthand, const QString & input, const QString & description)
 {
+    before_ = after_ = QString();
+    shorthand_->setChecked(shorthand);
     text_->setText(text);
     textChanged();
     run_->setInput(input);
@@ -144,7 +177,7 @@ void RegexTab::start(const QString & text, const QString & input, const QString 
 
 void RegexTab::compute()
 {
-    try { result_ = core::run_regex(regex().toStdString(), run_->input().toStdString()); }
+    try { result_ = core::run_regex(regex().toStdString(), run_->input().toStdString(), shorthand_->isChecked()); }
     catch (const std::exception & e)
     {
         run_->showError(QString::fromUtf8(e.what()));
@@ -179,17 +212,23 @@ void RegexTab::showStep(int index, int msec)
 
 void RegexTab::undo() { if (description_->hasFocus()) description_->undo(); else text_->undo(); }
 void RegexTab::redo() { if (description_->hasFocus()) description_->redo(); else text_->redo(); }
-void RegexTab::newDocument() { start(QString(), QString(), QString()); }
+void RegexTab::newDocument() { start(QString(), false, QString(), QString()); }
 
 QJsonObject RegexTab::save() const
 {
-    return {{"regex", regex()}, {"input", run_->input()}, {"description", description_->toPlainText()}};
+    QJsonObject o{{"regex", regex()}, {"input", run_->input()}, {"description", description_->toPlainText()}};
+    if (shorthand_->isChecked())
+    {
+        o["shorthand"] = true;
+        o["version"] = 3;                       // version 0.3 of the app would read \d as the letter d
+    }
+    return o;
 }
 
 void RegexTab::load(const QJsonObject & o)
 {
     if (!o["regex"].isString()) throw std::runtime_error("The file has no regular expression.");
-    start(o["regex"].toString(), o["input"].toString(), o["description"].toString());
+    start(o["regex"].toString(), o["shorthand"].toBool(), o["input"].toString(), o["description"].toString());
 }
 
 QStringList RegexTab::exampleTitles() const
@@ -202,5 +241,5 @@ QStringList RegexTab::exampleTitles() const
 void RegexTab::loadExample(int i)
 {
     const auto ex = core::regex_examples().at(i);
-    start(qs(ex.text), qs(ex.input), qs(ex.description));
+    start(qs(ex.text), ex.shorthand, qs(ex.input), qs(ex.description));
 }

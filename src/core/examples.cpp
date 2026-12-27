@@ -71,7 +71,16 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"A", "B", "0"}, {"A", "C", "1"}, {"B", "A", "0"}, {"B", "D", "1"},
                         {"C", "E", "0"}, {"C", "F", "1"}, {"D", "E", "0"}, {"D", "F", "1"},
                         {"E", "E", "0"}, {"E", "F", "1"}, {"F", "F", "0, 1"}}),
-                 "0100"}};
+                 "0100"},
+                {"Names in a program (ranges)",
+                 build(kind, "Accepts names as most programming languages allow them, such as x2 or max_value: "
+                       "letters, digits and _, but no digit at the beginning.\n\n"
+                       "a..z on an arrow is short for 26 moves, one for each letter. Double-click a label to see "
+                       "what was typed. In \"name\" every symbol is allowed; \"no\" is a trap.",
+                       {"start", "name", "no"}, {"name"},
+                       {{"start", "name", "a..z, A..Z, _"}, {"start", "no", "0..9"},
+                        {"name", "name", "a..z, A..Z, 0..9, _"}, {"no", "no", "a..z, A..Z, 0..9, _"}}),
+                 "max_value"}};
         case Kind::NFA:
             return {
                 {"Ends in 01",
@@ -123,7 +132,17 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"push", "push", "0, ~ -> 0; 1, ~ -> 1"}, {"push", "pop", "~, ~ -> ~"},
                         {"pop", "pop", "0, 0 -> ~; 1, 1 -> ~"}, {"pop", "done", "~, Z -> Z"}}),
                  "0110"},
-                {"Balanced parentheses (empty stack)", balanced, "(()())"}};
+                {"Balanced parentheses (empty stack)", balanced, "(()())"},
+                {"Palindromes of letters (ranges)",
+                 build(kind, "Accepts words that read the same backwards, such as racecar.\n\n"
+                       "a..z, ~ -> a..z is short for 26 moves: whatever letter is read goes on the stack. In "
+                       "a..z, a..z -> ~ both ranges are the same letter, so the machine only goes on if "
+                       "the letter that it reads is on top. The move in the middle skips the middle letter, or nothing if "
+                       "the length is even.",
+                       {"push", "pop", "done"}, {"done"},
+                       {{"push", "push", "a..z, ~ -> a..z"}, {"push", "pop", "~, ~ -> ~; a..z, ~ -> ~"},
+                        {"pop", "pop", "a..z, a..z -> ~"}, {"pop", "done", "~, Z -> Z"}}),
+                 "racecar"}};
         }
         case Kind::TM:
         {
@@ -135,6 +154,15 @@ std::vector< MachineExample > machine_examples(Kind kind)
                                    {{"A", "B", "0 -> 1, R; 1 -> 1, L"}, {"B", "A", "0 -> 1, L"},
                                     {"B", "H", "1 -> 1, R"}}, {"1"});
             beaver.blank = "0";
+            Machine capitals = build(kind,
+                       "Replaces small letters by capital letters. The answer is on the tape when the machine "
+                       "halts.\n\n"
+                       "a..z -> A..Z, R is short for 26 moves: a becomes A, b becomes B and so on. "
+                       "A..Z, 0..9, _ -> R goes past everything that can stay.",
+                       {"write", "done"}, {"done"},
+                                     {{"write", "write", "a..z -> A..Z, R; A..Z, 0..9, _ -> R"},
+                                      {"write", "done", "# -> N"}},
+                                     parse_alphabet(kind, "a..z, A..Z, 0..9, _"));
             return {
                 {"0ⁿ1ⁿ",
                  build(kind, "Accepts words with some 0s followed by equally many 1s, such as 0011.\n\n"
@@ -144,7 +172,7 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"q0", "q1", "0 -> X, R"}, {"q1", "q1", "0 -> 0, R; Y -> Y, R"},
                         {"q1", "q2", "1 -> Y, L"}, {"q2", "q2", "0 -> 0, L; Y -> Y, L"},
                         {"q2", "q0", "X -> X, R"}, {"q0", "q3", "Y -> Y, R"},
-                        {"q3", "q3", "Y -> Y, R"}, {"q3", "q4", "B -> B, R"}}, {"0", "1"}),
+                        {"q3", "q3", "Y -> Y, R"}, {"q3", "q4", "# -> #, R"}}, {"0", "1"}),
                  "0011"},
                 {"Binary increment",
                  build(kind, "Adds 1 to a binary number: 1011 becomes 1100. The answer is on the tape when the "
@@ -152,11 +180,12 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        "\"right\" goes to the last digit. \"carry\" turns 1s into 0s from right to left, until "
                        "it finds a 0 or a blank to turn into 1.",
                        {"right", "carry", "done"}, {"done"},
-                       {{"right", "right", "0 -> 0, R; 1 -> 1, R"}, {"right", "carry", "B -> B, L"},
-                        {"carry", "carry", "1 -> 0, L"}, {"carry", "done", "0 -> 1, L; B -> 1, L"}},
+                       {{"right", "right", "0 -> 0, R; 1 -> 1, R"}, {"right", "carry", "# -> #, L"},
+                        {"carry", "carry", "1 -> 0, L"}, {"carry", "done", "0 -> 1, L; # -> 1, L"}},
                        {"0", "1"}),
                  "1011"},
-                {"Busy beaver (starts on an empty tape)", beaver, ""}};
+                {"Busy beaver (starts on an empty tape)", beaver, ""},
+                {"Capital letters (ranges)", capitals, "my_file2"}};
         }
     }
     return {};
@@ -199,6 +228,14 @@ std::vector< TextExample > regex_examples()
         {"Whole words as symbols", "<if> <cond> <then> (<stmt>)+ <fi>", "if cond then stmt stmt fi", false,
          "Matches an if statement whose symbols are whole words: if, a condition, then, one or "
          "more statements, and fi.\n\n"
-         "In < > a word counts as one symbol. In the input, the words are separated by spaces."}};
+         "In < > a word counts as one symbol. In the input, the words are separated by spaces."},
+        {"Phone number (shorthand)", R"(^\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$)", "(555) 123-4567", false,
+         "Matches US phone numbers such as 5551234567, 555-123-4567 and (555) 123-4567.\n\n"
+         "\\(? is an optional parenthesis, \\d{3} three digits, and [-.\\s]? an optional hyphen, dot or space. "
+         "^ and $ are the beginning and the end; they change nothing here, because the whole input has to match anyway.\n\n"
+         "The parentheses do not have to come in pairs: (555-123-4567 matches too.", true},
+        {"Time of day (shorthand)", R"(([01]\d|2[0-3]):[0-5]\d)", "23:59", false,
+         "Matches the times from 00:00 to 23:59. After a 0 or 1 any digit can follow, after a 2 only 0 to 3.\n\n"
+         "To minimal DFA shows this as a picture: the paths for 0 or 1 and for 2 separate and meet again at the colon.", true}};
 }
 }

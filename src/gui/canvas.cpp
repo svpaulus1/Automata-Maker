@@ -171,9 +171,9 @@ public:
         if (kind == Kind::DFA || kind == Kind::NFA)
         {
             // symbols share lines, wrapped so that long lists stay compact
-            for (std::size_t i = 0; i < rules.size(); ++i)
+            for (const core::LabelPart & part : core::label_parts(kind, rules))
             {
-                const QString s = QString::fromStdString(core::rule_text(kind, rules[i]));
+                const QString s = QString::fromStdString(part.text);
                 if (lines.isEmpty() || lines.back().size() + s.size() > 22)
                 {
                     if (!lines.isEmpty()) lines.back() += ",";
@@ -181,14 +181,15 @@ public:
                     line_rules.push_back({});
                 }
                 else lines.back() += ", " + s;
-                line_rules.back().insert(int(i));
+                for (int i = part.first; i <= part.last; ++i) line_rules.back().insert(i);
             }
         }
         else
-            for (std::size_t i = 0; i < rules.size(); ++i)
+            for (const core::LabelPart & part : core::label_parts(kind, rules))
             {
-                lines << QString::fromStdString(core::rule_text(kind, rules[i]));
-                line_rules.push_back({int(i)});
+                lines << QString::fromStdString(part.text);
+                line_rules.push_back({});
+                for (int i = part.first; i <= part.last; ++i) line_rules.back().insert(i);
             }
         const QFontMetricsF fm(label_font());
         qreal w = 0;
@@ -289,12 +290,12 @@ public:
     std::vector< QPointF > points;              // 25 points along the path
     QPolygonF head;
     QRectF label;
+    QSizeF label_size;
     core::ArrowShape form;                      // the same in TikZ's terms
 
 private:
     QStringList lines;
     std::vector< std::set< int > > line_rules;  // which rules are on a line
-    QSizeF label_size;
     qreal line_height = 0, token = -1;
     std::set< int > fired;
 };
@@ -529,8 +530,13 @@ void Canvas::routeLoop(EdgeItem * item)
         const QPointF out = direction(i), middle = base(out) + out * (R + 28);
         qreal cost = i == 6 ? 0 : i == 2 ? 1 : 2;
         if (s->start && std::abs(i - 4) <= 1) cost += 30;
+        // the label goes behind the loop
+        const QSizeF size = item->label_size;
+        const QPointF half(size.width() / 2, size.height() / 2);
+        const qreal push = std::abs(out.x()) * half.x() + std::abs(out.y()) * half.y();
+        const QRectF label(base(out) + out * (R + 42 + push) - half, size);
         for (const StateItem * t : std::as_const(states_))
-            if (t != s && t->outside(middle) < 36) cost += 20;
+            if (t != s && (t->outside(middle) < 36 || t->sceneBody().intersects(label))) cost += 20;
         for (const EdgeItem * e : std::as_const(edges_))
             if (e != item && e->from != e->to)
                 for (const QPointF & p : e->points)
@@ -959,12 +965,14 @@ void Canvas::editEdge(int from, int to)
     QString hint;
     switch (machine_.kind)
     {
-        case Kind::DFA: hint = tr("Symbols, e.g.  a, b\nEnter saves, Esc cancels"); break;
-        case Kind::NFA: hint = tr("Symbols, e.g.  a, b.  Leave blank or type ~ or eps for ε (read nothing).\nEnter saves, Esc cancels"); break;
+        case Kind::DFA: hint = tr("Symbols, e.g.  a, b  or  0..9\nEnter saves, Esc cancels"); break;
+        case Kind::NFA: hint = tr("Symbols, e.g.  a, b  or  0..9.  Leave blank or type ~ or eps for ε (read nothing).\nEnter saves, Esc cancels"); break;
         case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
-                                  "Type ~ or eps for ε (nothing). Shift+Enter for another move."); break;
+                                  "~ or eps is ε (nothing), 0..9 is every digit.\n"
+                                  "Shift+Enter for another move."); break;
         case Kind::TM:  hint = tr("read -> write, L, R or N (stay)   e.g.  0 -> X, R\n"
-                                  "Blank is %1. Shift+Enter for another move.")
+                                  "Type 0..9 for every digit. Blank is %1.\n"
+                                  "Shift+Enter for another move.")
                                    .arg(QString::fromStdString(machine_.blank)); break;
     }
     const EdgeItem * item = edges_.value({from, to});

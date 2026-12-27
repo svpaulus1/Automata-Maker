@@ -58,40 +58,31 @@ namespace
         return s == "-0" ? "0" : s;
     }
 
-    Str math_or_epsilon(const Str & s) { return latex_math(s.empty() ? EPSILON : s); }
-
-    Str rule_math(Kind kind, const Rule & r)
-    {
-        Str s = math_or_epsilon(r.read);
-        if (kind == Kind::PDA)
-        {
-            s += ", " + math_or_epsilon(r.pop) + " \\to ";
-            if (r.push.empty()) return s + latex_math(EPSILON);
-            const bool wide = std::any_of(r.push.begin(), r.push.end(), [](const Str & X)
-                                          { return code_points(X).size() > 1; });
-            Str word;
-            for (const Str & X : r.push)
-            {
-                if (wide && !word.empty()) word += "\\,";
-                add(word, latex_math(X));
-            }
-            return s + word;
-        }
-        if (kind == Kind::TM) s += " \\to " + latex_math(r.write) + ", " + r.move;
-        return s;
-    }
-
     // The label of an arrow and whether it has several lines.
     Str label(const Machine & m, const Edge & e, bool & lines)
     {
+        static const LabelStyle math{
+            [](const Str & a) { return latex_math(a.empty() ? EPSILON : a); },
+            [](const std::vector< Str > & push, bool spaced)
+            {
+                Str word;
+                for (const Str & X : push)
+                {
+                    if (spaced && !word.empty()) word += "\\,";
+                    add(word, X);
+                }
+                return word;
+            },
+            ", \\dots, ", "\\dots ", " \\to "};
+        const bool list = m.kind == Kind::DFA || m.kind == Kind::NFA;
         Str s;
         lines = false;
         std::size_t length = 0;
-        for (const Rule & r : e.rules)
+        const std::vector< LabelPart > shown = label_parts(m.kind, e.rules), parts = label_parts(m.kind, e.rules, math);
+        for (std::size_t i = 0; i < parts.size(); ++i)
         {
-            const Str rule = rule_math(m.kind, r);
-            const bool list = m.kind == Kind::DFA || m.kind == Kind::NFA;
-            const std::size_t n = code_points(rule_text(m.kind, r)).size() + 2;
+            const Str & rule = parts[i].text;
+            const std::size_t n = code_points(shown[i].text).size() + 2;
             if (s.empty()) s = "$" + rule;
             else if (list && length + n <= LINE) s += ", " + rule;
             else

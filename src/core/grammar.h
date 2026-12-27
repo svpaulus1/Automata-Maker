@@ -92,8 +92,15 @@ namespace core
         std::vector< RegexStep > steps;
     };
 
-    RegexRun run_regex(const std::string & text, const std::string & input);
-    Tree regex_tree(const std::string & text);
+    // There are two ways to write a regex, because they give a different meaning
+    // to . [ ] { } ^ $ and the space: the one of the textbooks, where these are
+    // ordinary symbols, and the shorthand of most programming languages (\d,
+    // [a-z], {3}, ...).  Both throw std::invalid_argument if the syntax is wrong.
+    RegexRun run_regex(const std::string & text, const std::string & input, bool shorthand = false);
+    // note: what the user should know about the regex, or nothing.  It also says
+    // why the tree is empty.
+    Tree regex_tree(const std::string & text, bool shorthand = false, std::string * note = nullptr);
+    bool looks_like_shorthand(const std::string & text);
 
     // The regex rewritten in the library's syntax: ~ becomes ε, {} becomes ∅, and
     // characters outside ASCII become <...> symbols, since the library reads

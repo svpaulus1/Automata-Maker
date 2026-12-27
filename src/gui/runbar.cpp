@@ -90,7 +90,7 @@ RunBar::RunBar(QWidget * parent) : QWidget(parent)
     refresh();
 }
 
-QString RunBar::input() const { return input_->text().trimmed(); }
+QString RunBar::input() const { return input_->text(); }
 
 void RunBar::setInput(const QString & text)
 {

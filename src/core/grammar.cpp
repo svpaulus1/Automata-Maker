@@ -1,7 +1,8 @@
 #include "grammar.h"
 #include "bridge.h"
+#include "shorthand.h"
 
-#include "automata.h"
+#include <algorithm>
 
 namespace core
 {
@@ -10,7 +11,6 @@ namespace
     typedef std::string Str;
     typedef std::vector< Str > Word;
     typedef ::CFG< Str > Cfg;
-    typedef ::Regex< Str > Rx;
 
     // Number the nodes of a parse tree; every node still has step 0.
     int flatten(const ::ParseTree< Str > & t, int parent, Tree & tree)
@@ -69,29 +69,81 @@ namespace
         return d;
     }
 
-    int add_regex(const Rx & r, int parent, Tree & tree)
+    // group: three or more symbols to choose from share a leaf, such as [a-z].
+    int add_regex(const Rx & r, bool group, int parent, Tree & tree)
     {
         const int id = int(tree.size());
         TreeNode node;
         node.parent = parent;
-        node.inner = true;
+        node.inner = r.kind() == Rx::Kind::STAR || r.kind() == Rx::Kind::CONCAT || r.kind() == Rx::Kind::UNION;
+        std::vector< Rx > parts = r.children();
+        Word symbols;
         switch (r.kind())
         {
-            case Rx::Kind::EMPTY:   node.label = EMPTY_SET; node.inner = false; break;
-            case Rx::Kind::EPSILON: node.label = EPSILON; node.inner = false; break;
+            case Rx::Kind::EMPTY:   node.label = EMPTY_SET; break;
+            case Rx::Kind::EPSILON: node.label = EPSILON; break;
             case Rx::Kind::SYMBOL:
-                node.label = r.sym() == TYPED_EPSILON ? "\\" + r.sym() : r.sym();
-                node.inner = false;
+                node.label = r.sym() == TYPED_EPSILON && !group ? "\\" + r.sym() : r.sym();
                 break;
             case Rx::Kind::STAR:    node.label = "*"; break;
             case Rx::Kind::CONCAT:  node.label = "·"; break;
-            case Rx::Kind::UNION:   node.label = "|"; break;
+            case Rx::Kind::UNION:
+                node.label = "|";
+                for (const Rx & c : parts) if (c.kind() == Rx::Kind::SYMBOL) symbols.push_back(c.sym());
+                break;
         }
-        tree.push_back(node);
-        std::vector< int > kids;
-        for (const Rx & c : r.children()) kids.push_back(add_regex(c, id, tree));
+        if (group && symbols.size() > 2)
+        {
+            TreeNode leaf;
+            leaf.label = class_text(symbols);
+            leaf.parent = parent;
+            if (symbols.size() == parts.size())
+            {
+                tree.push_back(leaf);
+                return id;
+            }
+            tree.push_back(node);
+            leaf.parent = id;
+            tree[id].children.push_back(id + 1);
+            tree.push_back(leaf);
+            parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Rx & c)
+                                       { return c.kind() == Rx::Kind::SYMBOL; }), parts.end());
+        }
+        else tree.push_back(node);
+        std::vector< int > kids = tree[id].children;
+        for (const Rx & c : parts) kids.push_back(add_regex(c, group, id, tree));
         tree[id].children = kids;
         return id;
+    }
+
+    // The steps of a regex that only an automaton can follow: the states of
+    // its minimal DFA take the place of the expressions.
+    RegexRun follow_dfa(const Str & text, const Word & input)
+    {
+        const Machine m = regex_to_dfa(text, true).machine;
+        RegexRun run;
+        run.input = input;
+        int q = m.start;
+        for (std::size_t i = 0;; ++i)
+        {
+            const bool accepting = m.state(q)->accepting;
+            const Edge * loop = m.edge(q, q);
+            const bool dead = !accepting && std::count_if(m.edges.begin(), m.edges.end(), [q](const Edge & e)
+                                                          { return e.from == q; }) == (loop ? 1 : 0);
+            run.steps.push_back({int(i), dead ? EMPTY_SET : "what the minimal DFA accepts from " + m.state(q)->name,
+                                 accepting});
+            run.accepted = accepting && i == input.size();
+            if (dead || i == input.size()) return run;
+            int next = -1;
+            for (const Edge & e : m.edges)
+                for (const Rule & r : e.rules) if (e.from == q && r.read == input[i]) next = e.to;
+            if (next < 0)                       // not in the alphabet
+            {
+                run.steps.push_back({int(i + 1), EMPTY_SET, false});
+                return run;
+            }
+            q = next;
+        }
     }
 }
 
@@ -195,6 +247,13 @@ Str library_regex(const Str & text)
     {
         const Str & c = all[i];
         const bool plain = !bracket && !escaped;
+        if (!bracket && escaped && c == " ")
+        {
+            out.back() = '<';                   // the symbol ␣ instead of an escaped space
+            out += SPACE + ">";
+            escaped = false;
+            continue;
+        }
         std::size_t next = i + 1;               // spaces have no meaning
         while (next < all.size() && all[next] == " ") ++next;
         if (plain && c == "{" && next < all.size() && all[next] == "}")
@@ -240,24 +299,31 @@ Str regex_text(const Str & library_text, bool editable)
     return out;
 }
 
-RegexRun run_regex(const Str & text, const Str & input)
+RegexRun run_regex(const Str & text, const Str & input, bool shorthand)
 {
-    Rx r = Rx::parse(library_regex(text));
     RegexRun run;
-    run.input = parse_word(input, automata_detail::sorted< Str >(r.symbols()));
-    run.accepted = r(run.input);
+    if (shorthand) run.input = shorthand_word(input);
+    const std::optional< Rx > regex = shorthand ? shorthand_regex(text) : Rx::parse(library_regex(text));
+    if (!regex) run = follow_dfa(text, run.input);
+    else
+    {
+        Rx r = *regex;
+        if (!shorthand) run.input = parse_word(input, automata_detail::sorted< Str >(r.symbols()));
+        run.accepted = r(run.input);
 
-    auto show = [](const Rx & x)
-    {
-        if (x.size() > 2000) return Str("(too long to show)");
-        return regex_text(x.str());
-    };
-    run.steps.push_back({0, show(r), r.nullable()});
-    for (std::size_t i = 0; i < run.input.size(); ++i)
-    {
-        r = r.derivative(run.input[i]);
-        run.steps.push_back({int(i + 1), show(r), r.nullable()});
-        if (r.kind() == Rx::Kind::EMPTY) break;
+        auto show = [shorthand](const Rx & x)
+        {
+            if (!shorthand && x.size() > 2000) return Str("(too long to show)");
+            const Str s = shorthand ? shorthand_text(x) : regex_text(x.str());
+            return s.size() > 5000 ? Str("(too long to show)") : s;
+        };
+        run.steps.push_back({0, show(r), r.nullable()});
+        for (std::size_t i = 0; i < run.input.size(); ++i)
+        {
+            r = r.derivative(run.input[i]);
+            run.steps.push_back({int(i + 1), show(r), r.nullable()});
+            if (r.kind() == Rx::Kind::EMPTY) break;
+        }
     }
 
     const RegexStep & last = run.steps.back();
@@ -271,11 +337,23 @@ RegexRun run_regex(const Str & text, const Str & input)
     return run;
 }
 
-Tree regex_tree(const Str & text)
+Tree regex_tree(const Str & text, bool shorthand, Str * note)
 {
-    const Rx r = Rx::parse(library_regex(text));
+    const std::optional< Rx > r = shorthand ? shorthand_regex(text) : Rx::parse(library_regex(text));
     Tree tree;
-    if (r.size() <= 400) add_regex(r, -1, tree);
+    if (r) add_regex(*r, shorthand, -1, tree);
+    Str s;
+    if (!r)
+        s = "Lookaheads and anchors such as \\b have no syntax tree. The steps follow the minimal DFA instead.";
+    else if (tree.size() > 400)
+    {
+        tree.clear();
+        s = "The syntax tree has too many nodes to draw.";
+    }
+    else if (shorthand && tree[0].label == EMPTY_SET)
+        s = "No input matches this. An input can have printable ASCII characters and spaces, but no "
+            "tabs or line breaks.";
+    if (note) *note = s;
     return tree;
 }
 }

@@ -75,7 +75,7 @@ core::Machine storage::from_json(Kind kind, const QJsonObject & o)
     m.alphabet = strings(o["alphabet"]);
     m.bottom = symbol(o, "stackStart", "Z");
     m.empty_stack = o["acceptBy"].toString() == "empty stack";
-    m.blank = symbol(o, "blank", "B");
+    m.blank = symbol(o, "blank", m.blank.c_str());
     m.description = o["description"].toString().toStdString();
 
     std::set< int > ids;
