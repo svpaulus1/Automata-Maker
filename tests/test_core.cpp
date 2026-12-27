@@ -82,7 +82,7 @@ TEST(Model, RulesParseAndPrint)
     EXPECT_ANY_THROW(parse_rules(m, "0 -> X"));
     EXPECT_ANY_THROW(parse_rules(m, "0 -> X, Q"));
     EXPECT_EQ(rules_text(m.kind, parse_rules(m, "0 -> X, N; 1 -> X, n; X -> Y, S; Y -> Z, s; Z -> N")),
-              "0 → X, N\n1 → X, N\nX → Y, N\nY → Z, N\nZ → Z, N");
+              "0, 1 → X, N\nX → Y, N\nY, Z → Z, N");
 
     // what is shown can be typed back in
     for (Kind kind : {Kind::DFA, Kind::NFA, Kind::PDA, Kind::TM})
@@ -587,7 +587,7 @@ TEST(Labels, RangesAndEscapes)
     EXPECT_EQ(symbols(special), (Symbols{",", "~", "\\", SPACE, ""}));
     EXPECT_EQ(symbols("\\"), Symbols{"\\"});
 
-    const auto digits = label_parts(parse_rules(m, "x, 0..9, ~, a..d"));
+    const auto digits = label_parts(m.kind, parse_rules(m, "x, 0..9, ~, a..d"));
     ASSERT_EQ(digits.size(), 7u);                               // a, b, c, d is short enough
     EXPECT_EQ(digits[1].text, "0…9");
     EXPECT_EQ(digits[1].first, 1);
@@ -611,6 +611,181 @@ TEST(Labels, RangesAndEscapes)
     m.add_state(0, 0, true);
     m.edges.push_back({0, 0, parse_rules(m, "0..9")});
     EXPECT_NE(latex_picture(m, {}).find("$0, \\dots, 9$"), std::string::npos) << latex_picture(m, {});
+}
+
+TEST(Labels, RangesInAPda)
+{
+    Machine m;
+    m.kind = Kind::PDA;
+    auto shown = [&](const std::string & text)
+    {
+        std::vector< std::string > v;
+        for (const LabelPart & p : label_parts(m.kind, parse_rules(m, text))) v.push_back(p.text);
+        return join(v, "; ");
+    };
+    // one move for each symbol
+    auto rules = parse_rules(m, "0..9, X -> Y X");
+    ASSERT_EQ(rules.size(), 10u);
+    EXPECT_EQ(rule_text(m.kind, rules[3]), "3, X → YX");
+    EXPECT_EQ(shown("0..9, X -> Y X"), "0…9, X → YX");
+    EXPECT_EQ(shown("~, a..f -> ~"), "ε, a…f → ε");
+    // the same letter in every place
+    rules = parse_rules(m, "a..z, a..z -> ~; a..z, ~ -> a..z");
+    ASSERT_EQ(rules.size(), 52u);
+    EXPECT_EQ(rule_text(m.kind, rules[1]), "b, b → ε");
+    EXPECT_EQ(rule_text(m.kind, rules[27]), "b, ε → b");
+    EXPECT_EQ(shown("a..z, a..z -> ~; a..z, ~ -> a..z"), "a…z, a…z → ε; a…z, ε → a…z");
+    for (const std::string push : {"a..z X", "a..zX", "a…z X"})
+        EXPECT_EQ(shown("a..z, X -> " + push), "a…z, X → a…z X") << push;
+    EXPECT_EQ(parse_rules(m, "a..z, X -> a..zX").at(2).push, (std::vector< std::string >{"c", "X"}));
+    // short ranges stay separate moves
+    EXPECT_EQ(shown("a..c, X -> ~"), "a, X → ε; b, X → ε; c, X → ε");
+    for (const std::string bad : {"a..z, 0..9 -> ~", "a..z, X -> 0..9", "a, b, c -> ~", "a b, X -> ~", ", X -> ~"})
+        EXPECT_ANY_THROW(parse_rules(m, bad)) << bad;
+
+    // a comma, a space and ~ can be symbols too
+    const std::string special = R"(\,, \s -> \~ \,)";
+    rules = parse_rules(m, special);
+    ASSERT_EQ(rules.size(), 1u);
+    EXPECT_EQ(rules[0].read, ",");
+    EXPECT_EQ(rules[0].pop, SPACE);
+    EXPECT_EQ(rules[0].push, (std::vector< std::string >{"~", ","}));
+    // "Y, X" and "Y,X" are both Y on top of X
+    EXPECT_EQ(shown("a, X -> Y, X"), "a, X → YX");
+    EXPECT_EQ(shown("a, X -> Y,X"), "a, X → YX");
+}
+
+TEST(Labels, RangesAndListsInATuringMachine)
+{
+    Machine m;
+    m.kind = Kind::TM;
+    auto shown = [&](const std::string & text)
+    {
+        std::vector< std::string > v;
+        for (const LabelPart & p : label_parts(m.kind, parse_rules(m, text))) v.push_back(p.text);
+        return join(v, "; ");
+    };
+    EXPECT_EQ(shown("0, 1 -> R"), "0, 1 → R");
+    EXPECT_EQ(shown("0 -> 0, R; 1 -> 1, R"), "0, 1 → R");
+    EXPECT_EQ(shown("0 -> R"), "0 → 0, R");
+    EXPECT_EQ(shown("0, 1 -> X, R"), "0, 1 → X, R");
+    EXPECT_EQ(shown("0, 1 -> 1, L"), "0, 1 → 1, L");
+    EXPECT_EQ(shown("0, 1 -> 1, 0, L"), "0 → 1, L; 1 → 0, L");              // one for each
+    EXPECT_EQ(shown("0 -> R; 1 -> L"), "0 → 0, R; 1 → 1, L");
+    EXPECT_EQ(shown("0..9 -> R"), "0…9 → R");
+    EXPECT_EQ(shown("0..9, a, _ -> X, N"), "0…9, a, _ → X, N");
+    EXPECT_EQ(shown("a..z -> A..Z, R"), "a…z → A…Z, R");
+    EXPECT_EQ(shown("a..z -> a..z, R"), "a…z → R");
+    const auto rules = parse_rules(m, "a..z -> A..Z, R");
+    ASSERT_EQ(rules.size(), 26u);
+    EXPECT_EQ(rule_text(m.kind, rules[25]), "z → Z, R");
+    // long lists take several lines
+    std::vector< std::string > lines;
+    const std::string many = "a, c, e, g, i, k, m, o, q, s, u, w, y, 1, 3, 5, 7, 9 -> R";
+    for (const LabelPart & p : label_parts(m.kind, parse_rules(m, many)))
+    {
+        EXPECT_LE(code_points(p.text).size(), 28u);
+        lines.push_back(p.text);
+    }
+    EXPECT_EQ(lines.size(), 3u);
+    for (const std::string bad : {"0 -> 1, 0, R", "a..z -> 0..9, R", "0, 1 -> X", "-> R", "0 -> , R", "0, 1 -> 2, 3, 4, R"})
+        EXPECT_ANY_THROW(parse_rules(m, bad)) << bad;
+
+    // a range is as many moves for a deterministic machine
+    m.add_state(0, 0);
+    m.edges.push_back({0, 0, parse_rules(m, "0..9 -> R; 5 -> X, R")});
+    EXPECT_ANY_THROW(run(m, "5"));
+}
+
+// Whatever moves are on an arrow, opening and saving the label keeps them.
+TEST(Labels, EditingWithoutAChangeKeepsEveryMove)
+{
+    std::mt19937 rng(23);
+    const std::vector< std::string > symbols{"a", "b", "c", "d", "e", "f", "g", "0", "1", "2", "3", "4", "5", "X", "Y", "Z0", ",", "~",
+                                             "\\", ".", "/", "(", "*", "é", SPACE, "e", "p", "s", "R", "L"};
+    auto symbol = [&] { return symbols[rng() % symbols.size()]; };
+    int grouped = 0;
+    for (int round = 0; round < 3000; ++round)
+    {
+        Machine m;
+        m.kind = std::vector< Kind >{Kind::NFA, Kind::PDA, Kind::TM}[round % 3];
+        std::vector< Rule > rules;
+        for (int k = 1 + int(rng() % 3); k > 0; --k)
+        {
+            Rule r;
+            r.read = symbol();
+            if (m.kind != Kind::TM && rng() % 6 == 0) r.read = "";
+            if (m.kind == Kind::PDA)
+            {
+                if (rng() % 4 > 0) r.pop = symbol();
+                for (int i = int(rng() % 4); i > 0; --i) r.push.push_back(symbol());
+            }
+            if (m.kind == Kind::TM)
+            {
+                r.write = rng() % 3 ? r.read : symbol();
+                r.move = "LRN"[rng() % 3];
+            }
+            const bool ranges = rng() % 2 == 0;
+            for (int i = 0; i < (ranges ? 6 : 1); ++i)          // a to f in some of the places
+            {
+                Rule x = r;
+                const std::string letter(1, char('a' + i));
+                if (ranges) x.read = letter;
+                if (ranges && !x.pop.empty() && r.pop[0] % 2) x.pop = letter;
+                if (ranges && !x.push.empty() && r.push[0][0] % 2) x.push[0] = letter;
+                if (ranges && m.kind == Kind::TM && r.write == r.read) x.write = letter;
+                if (std::find(rules.begin(), rules.end(), x) == rules.end()) rules.push_back(x);
+            }
+        }
+        m.add_state(0, 0);
+        m.edges.push_back({0, 0, rules});
+        const std::string text = rules_text(m.kind, rules);
+        ASSERT_EQ(parse_rules(m, text), rules) << text;
+        const auto parts = label_parts(m.kind, rules);
+        grouped += parts.size() < rules.size();
+        int next = 0;                                           // the parts cover all rules in order
+        for (const LabelPart & p : parts)
+        {
+            ASSERT_EQ(p.first, next) << text;
+            next = p.last + 1;
+        }
+        ASSERT_EQ(next, int(rules.size()));
+    }
+    EXPECT_GT(grouped, 1000);
+}
+
+TEST(Labels, Alphabets)
+{
+    typedef std::vector< std::string > Symbols;
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "a, b"), (Symbols{"a", "b"}));
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "ab"), (Symbols{"a", "b"}));
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "if then"), (Symbols{"if", "then"}));
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "0..3, x"), (Symbols{"0", "1", "2", "3", "x"}));
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "0..3").size(), 4u);
+    EXPECT_EQ(parse_alphabet(Kind::DFA, "a ~"), Symbols{"a"});
+    EXPECT_EQ(parse_alphabet(Kind::TM, "a ~"), (Symbols{"a", "~"}));
+    EXPECT_EQ(parse_alphabet(Kind::DFA, ""), Symbols{});
+    const Symbols many{"~", ",", "\\", SPACE, "a", "b", "c", "d", "e", "0"};
+    EXPECT_EQ(parse_alphabet(Kind::DFA, alphabet_text(many)), many) << alphabet_text(many);
+}
+
+TEST(Labels, ExamplesWithRanges)
+{
+    const Machine name = machine_examples(Kind::DFA).back().machine;
+    for (const std::string w : {"x", "_", "max_value", "A1"}) EXPECT_TRUE(accepts(name, w)) << w;
+    for (const std::string w : {"", "1a", "7"}) EXPECT_FALSE(accepts(name, w)) << w;
+    const Machine pal = machine_examples(Kind::PDA).back().machine;
+    for (const std::string w : {"", "a", "racecar", "noon", "zz"}) EXPECT_TRUE(accepts(pal, w)) << w;
+    for (const std::string w : {"ab", "racecars", "abab"}) EXPECT_FALSE(accepts(pal, w)) << w;
+    const Machine capitals = machine_examples(Kind::TM).back().machine;
+    EXPECT_EQ(run(capitals, "my_file2").output, "MY_FILE2");
+    EXPECT_EQ(run(capitals, "Bob").output, "BOB");
+    // the labels are as short as they were typed
+    EXPECT_EQ(rules_text(Kind::PDA, pal.edge(0, 0)->rules), "a..z, ~ → a..z");
+    EXPECT_EQ(rules_text(Kind::TM, capitals.edge(0, 0)->rules), "a..z → A..Z, R\nA..Z, 0..9, _ → R");
+    EXPECT_NE(latex_picture(pal, {}).find("$a\\dots z, a\\dots z \\to \\epsilon$"), std::string::npos) << latex_picture(pal, {});
+    EXPECT_NE(latex_picture(capitals, {}).find("$A, \\dots, Z, 0, \\dots, 9, \\_ \\to R$"), std::string::npos)
+        << latex_picture(capitals, {});
 }
 
 TEST(Layout, StatesDoNotOverlap)

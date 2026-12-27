@@ -71,7 +71,16 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"A", "B", "0"}, {"A", "C", "1"}, {"B", "A", "0"}, {"B", "D", "1"},
                         {"C", "E", "0"}, {"C", "F", "1"}, {"D", "E", "0"}, {"D", "F", "1"},
                         {"E", "E", "0"}, {"E", "F", "1"}, {"F", "F", "0, 1"}}),
-                 "0100"}};
+                 "0100"},
+                {"Names in a program (ranges)",
+                 build(kind, "Accepts names as most programming languages allow them, such as x2 or max_value: "
+                       "letters, digits and _, but no digit at the beginning.\n\n"
+                       "a..z on an arrow is short for 26 moves, one for each letter. Double-click a label to see "
+                       "what was typed. In \"name\" every symbol is allowed; \"no\" is a trap.",
+                       {"start", "name", "no"}, {"name"},
+                       {{"start", "name", "a..z, A..Z, _"}, {"start", "no", "0..9"},
+                        {"name", "name", "a..z, A..Z, 0..9, _"}, {"no", "no", "a..z, A..Z, 0..9, _"}}),
+                 "max_value"}};
         case Kind::NFA:
             return {
                 {"Ends in 01",
@@ -123,7 +132,17 @@ std::vector< MachineExample > machine_examples(Kind kind)
                        {{"push", "push", "0, ~ -> 0; 1, ~ -> 1"}, {"push", "pop", "~, ~ -> ~"},
                         {"pop", "pop", "0, 0 -> ~; 1, 1 -> ~"}, {"pop", "done", "~, Z -> Z"}}),
                  "0110"},
-                {"Balanced parentheses (empty stack)", balanced, "(()())"}};
+                {"Balanced parentheses (empty stack)", balanced, "(()())"},
+                {"Palindromes of letters (ranges)",
+                 build(kind, "Accepts words that read the same backwards, such as racecar.\n\n"
+                       "a..z, ~ -> a..z is short for 26 moves: whatever letter is read goes on the stack. In "
+                       "a..z, a..z -> ~ both ranges are the same letter, so the machine only goes on if "
+                       "the letter that it reads is on top. The move in the middle skips the middle letter, or nothing if "
+                       "the length is even.",
+                       {"push", "pop", "done"}, {"done"},
+                       {{"push", "push", "a..z, ~ -> a..z"}, {"push", "pop", "~, ~ -> ~; a..z, ~ -> ~"},
+                        {"pop", "pop", "a..z, a..z -> ~"}, {"pop", "done", "~, Z -> Z"}}),
+                 "racecar"}};
         }
         case Kind::TM:
         {
@@ -135,6 +154,17 @@ std::vector< MachineExample > machine_examples(Kind kind)
                                    {{"A", "B", "0 -> 1, R; 1 -> 1, L"}, {"B", "A", "0 -> 1, L"},
                                     {"B", "H", "1 -> 1, R"}}, {"1"});
             beaver.blank = "0";
+            Machine capitals = build(kind,
+                       "Replaces small letters by capital letters. The answer is on the tape when the machine "
+                       "halts.\n\n"
+                       "a..z -> A..Z, R is short for 26 moves: a becomes A, b becomes B and so on. "
+                       "A..Z, 0..9, _ -> R goes past everything that can stay.\n\n"
+                       "The blank is # here, because B is a letter.",
+                       {"write", "done"}, {"done"},
+                                     {{"write", "write", "a..z -> A..Z, R; A..Z, 0..9, _ -> R"},
+                                      {"write", "done", "# -> N"}},
+                                     parse_alphabet(kind, "a..z, A..Z, 0..9, _"));
+            capitals.blank = "#";
             return {
                 {"0ⁿ1ⁿ",
                  build(kind, "Accepts words with some 0s followed by equally many 1s, such as 0011.\n\n"
@@ -156,7 +186,8 @@ std::vector< MachineExample > machine_examples(Kind kind)
                         {"carry", "carry", "1 -> 0, L"}, {"carry", "done", "0 -> 1, L; B -> 1, L"}},
                        {"0", "1"}),
                  "1011"},
-                {"Busy beaver (starts on an empty tape)", beaver, ""}};
+                {"Busy beaver (starts on an empty tape)", beaver, ""},
+                {"Capital letters (ranges)", capitals, "my_file2"}};
         }
     }
     return {};

@@ -79,8 +79,11 @@ void auto_layout(Machine & m)
     {
         if (e.from == e.to) continue;
         std::size_t length = 0;
-        if (lists) for (const LabelPart & p : label_parts(e.rules)) length += code_points(p.text).size() + 2;
-        else for (const Rule & r : e.rules) length = std::max(length, code_points(rule_text(m.kind, r)).size());
+        for (const LabelPart & p : label_parts(m.kind, e.rules))
+        {
+            const std::size_t n = code_points(p.text).size();
+            length = lists ? length + n + 2 : std::max(length, n);
+        }
         const int left = std::min(column[e.from], column[e.to]), right = std::max(column[e.from], column[e.to]);
         for (int t = 0; t < int(layers.size()); ++t)
             if (!lists || (t == left && right == left + 1)) longest[t] = std::max(longest[t], length - (lists ? 2 : 0));

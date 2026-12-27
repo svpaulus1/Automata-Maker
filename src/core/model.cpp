@@ -10,6 +10,8 @@ namespace core
 {
 namespace
 {
+    typedef std::vector< std::string > Symbols;
+
     std::string trim(const std::string & s)
     {
         std::size_t b = s.find_first_not_of(" \t\r\n");
@@ -47,17 +49,7 @@ namespace
         return false;
     }
 
-    // Split at the first comma; false if there is none.
-    bool split_comma(const std::string & s, std::string & left, std::string & right)
-    {
-        std::size_t i = s.find(',');
-        if (i == std::string::npos) return false;
-        left = trim(s.substr(0, i));
-        right = trim(s.substr(i + 1));
-        return true;
-    }
-
-    // The label of an arrow of a DFA or NFA; \, is a symbol, not a separator.
+    // Split at commas and white space; \, is a symbol, not a separator.
     std::vector< std::string > split_label(const std::string & text)
     {
         std::vector< std::string > parts;
@@ -70,6 +62,18 @@ namespace
                 p.clear();
             }
         return parts;
+    }
+
+    // Split at the first comma that is not in \, ; false if there is none.
+    bool split_comma(const std::string & s, std::string & left, std::string & right)
+    {
+        for (std::size_t i = s.find(','); i != std::string::npos; i = s.find(',', i + 1))
+        {
+            left = trim(s.substr(0, i));
+            right = trim(s.substr(i + 1));
+            if (left != "\\") return true;
+        }
+        return false;
     }
 
     // Symbols that have to be typed in another way on an arrow.
@@ -99,13 +103,73 @@ namespace
         return {};
     }
 
-    void one_symbol(const std::string & s, const std::string & line)
+    // What a part of a label stands for: a symbol, or all of a range.  The empty
+    // string is the symbol "".
+    std::vector< std::string > symbols_of(const std::string & part)
     {
-        if (s.empty())
-            throw std::invalid_argument("A symbol is missing in \"" + line + "\".");
-        if (s.find_first_of(" \t,") != std::string::npos)
-            throw std::invalid_argument("\"" + s + "\" should be a single symbol.");
+        for (const auto & e : escapes()) if (part == e.first) return {e.second};
+        std::vector< std::string > v = range(part);
+        if (v.empty()) v.push_back(is_epsilon(part) ? "" : part);
+        return v;
     }
+
+    // The same for a place where exactly one part belongs.
+    std::vector< std::string > one_part(const std::string & part, const std::string & line)
+    {
+        if (part.empty()) throw std::invalid_argument("A symbol is missing in \"" + line + "\".");
+        if (part.find_first_of(" \t") != std::string::npos)
+            throw std::invalid_argument("\"" + part + "\" should be a single symbol.");
+        const Symbols v = symbols_of(part);
+        if (part.find(',') != std::string::npos && v[0] == part)
+            throw std::invalid_argument("\"" + part + "\" should be a single symbol. For the symbol , type \\, instead.");
+        return v;
+    }
+
+    // The parts of what a PDA pushes: "Y X", "YX" or "a..z X".
+    std::vector< std::string > split_push(const std::string & text, const std::vector< std::string > & known)
+    {
+        std::vector< std::string > parts;
+        if (text.find_first_of(" \t") != std::string::npos)
+        {
+            for (std::string p : split_any(text, " \t"))
+            {
+                if (p.back() == ',' && p != "\\,") p.pop_back();       // "Y, X" is fine too
+                if (!p.empty()) parts.push_back(p);
+            }
+            return parts;
+        }
+        for (std::size_t i = 0; i < text.size();)
+        {
+            std::string best = code_points(text.substr(i, 4))[0];
+            for (const std::string & k : known)
+                if (k.size() > best.size() && text.compare(i, k.size(), k) == 0) best = k;
+            for (std::size_t n : {2, 4, 5})                 // \,  a..z  a…z
+                if (best.size() == 1 && i + n <= text.size() && symbols_of(text.substr(i, n)) != Symbols{text.substr(i, n)}
+                    && !is_epsilon(text.substr(i, n))) best = text.substr(i, n);
+            if (best != ",") parts.push_back(best);
+            i += best.size();
+        }
+        return parts;
+    }
+
+    // One move for every symbol of a range.  Several ranges go through their
+    // symbols together: a..z, a..z -> ~ reads and pops the same letter.
+    std::size_t count_moves(const std::vector< Symbols > & places, const std::string & line)
+    {
+        std::size_t n = 1;
+        for (const Symbols & s : places)
+        {
+            if (s.size() == 1) continue;
+            if (n > 1 && s.size() != n)
+                throw std::invalid_argument("In \"" + line + "\", one place stands for " + std::to_string(n)
+                                            + " symbols and another one for " + std::to_string(s.size())
+                                            + ". They have to be equally many, or just one.");
+            n = s.size();
+        }
+        return n;
+    }
+
+    const std::string & nth(const Symbols & s, std::size_t i) { return s[s.size() == 1 ? 0 : i]; }
 
     void add_unique(std::vector< Rule > & rules, const Rule & r)
     {
@@ -116,6 +180,79 @@ namespace
     std::vector< std::string > sorted(const std::set< std::string > & s)
     {
         return std::vector< std::string >(s.begin(), s.end());
+    }
+
+    // The symbols of a move in the order in which they are written.
+    Symbols places(const Rule & r)
+    {
+        Symbols v{r.read, r.pop, r.write};
+        v.insert(v.end(), r.push.begin(), r.push.end());
+        return v;
+    }
+
+    // The last of five or more moves in which every place stays the same or
+    // goes through digits or letters one by one; first if there are fewer.
+    int end_of_range(const std::vector< Rule > & rules, int first)
+    {
+        const int n = int(rules.size());
+        const Symbols a = places(rules[first]);
+        std::vector< bool > steps;
+        int last = first;
+        for (; last + 1 < n && rules[last + 1].move == rules[first].move; ++last)
+        {
+            const Symbols x = places(rules[last]), y = places(rules[last + 1]);
+            if (x.size() != y.size()) break;
+            std::vector< bool > now;
+            bool fits = true;
+            for (std::size_t k = 0; k < x.size(); ++k)
+            {
+                now.push_back(follows(x[k], y[k]));
+                fits = fits && (now[k] || x[k] == y[k]);
+            }
+            if (!fits || (last > first && now != steps) || std::count(now.begin(), now.end(), true) == 0) break;
+            steps = now;
+        }
+        return last < first + 4 ? first : last;
+    }
+
+    // Moves of a Turing machine that write nothing new, or all the same symbol.
+    int end_of_list(const std::vector< Rule > & rules, int first)
+    {
+        bool keep = rules[first].write == rules[first].read, same = true;
+        int last = first;
+        for (; last + 1 < int(rules.size()); ++last)
+        {
+            const Rule & r = rules[last + 1];
+            const bool k = keep && r.write == r.read, s = same && r.write == rules[first].write;
+            if (r.move != rules[first].move || (!k && !s)) break;
+            keep = k;
+            same = s;
+        }
+        return last;
+    }
+
+    std::vector< Rule > reads(const std::vector< Rule > & rules, int first, int last)
+    {
+        std::vector< Rule > v(std::size_t(last - first + 1));
+        for (int i = first; i <= last; ++i) v[std::size_t(i - first)].read = rules[std::size_t(i)].read;
+        return v;
+    }
+
+    std::string shown_symbol(const std::string & a) { return a.empty() ? EPSILON : a; }
+
+    std::string typed_symbol(const std::string & a)
+    {
+        for (const auto & e : escapes()) if (a == e.second) return e.first;
+        return a.empty() ? TYPED_EPSILON : a;
+    }
+
+    std::string shown_word(const std::vector< std::string > & w, bool spaced) { return join(w, spaced ? " " : ""); }
+
+    // Without spaces only if that is read in the same way again.
+    std::string typed_word(const std::vector< std::string > & w, bool spaced)
+    {
+        for (const std::string & a : w) spaced = spaced || code_points(a).size() > 1 || a == "." || a == "…";
+        return shown_word(w, spaced || is_epsilon(join(w, "")));
     }
 }
 
@@ -377,10 +514,7 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
             if (m.kind == Kind::DFA && is_epsilon(p))
                 throw std::invalid_argument("A DFA has to read a symbol in every move. Use the NFA tab for "
                                             + EPSILON + "-moves.");
-            std::vector< std::string > symbols = range(p);
-            if (symbols.empty()) symbols.push_back(is_epsilon(p) ? "" : p);
-            for (const auto & e : escapes()) if (p == e.first) symbols[0] = e.second;
-            for (const std::string & a : symbols)
+            for (const std::string & a : symbols_of(p))
             {
                 Rule r;
                 r.read = a;
@@ -399,98 +533,150 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
     {
         for (const std::string & line : lines)
         {
-            Rule r;
             std::string left, right, a, X;
             if (!split_arrow(line, left, right) || !split_comma(left, a, X))
                 throw std::invalid_argument("Write a move as  read, pop -> push  (for example "
                                             "a, X -> Y X). Got \"" + line + "\".");
-            one_symbol(a, line);
-            one_symbol(X, line);
-            if (!is_epsilon(a)) r.read = a;
-            if (!is_epsilon(X)) r.pop = X;
+            std::vector< Symbols > places{one_part(a, line), one_part(X, line)};
+            std::vector< std::string > known = work_alphabet(m);
+            known.insert(known.end(), places[1].begin(), places[1].end());
             if (!is_epsilon(right))
+                for (const std::string & p : split_push(right, known)) places.push_back(symbols_of(p));
+            const std::size_t n = count_moves(places, line);
+            for (std::size_t i = 0; i < n; ++i)
             {
-                std::vector< std::string > known = work_alphabet(m);
-                known.push_back(r.pop);
-                for (std::string s : split_symbols(right, known))
-                {
-                    if (is_epsilon(s)) continue;
-                    if (s.back() == ',') s.pop_back();      // "Y, X" is fine too
-                    if (!s.empty()) r.push.push_back(s);
-                }
+                Rule r;
+                r.read = nth(places[0], i);
+                r.pop = nth(places[1], i);
+                for (std::size_t k = 2; k < places.size(); ++k)
+                    if (!nth(places[k], i).empty()) r.push.push_back(nth(places[k], i));
+                add_unique(rules, r);
             }
-            add_unique(rules, r);
         }
         return rules;
     }
 
+    // ~ is a symbol like any other on a tape
+    auto on_tape = [](const std::vector< std::string > & parts)
+    {
+        Symbols v;
+        for (const std::string & p : parts)
+            for (const std::string & a : symbols_of(p)) v.push_back(a.empty() ? p : a);
+        return v;
+    };
     for (const std::string & line : lines)                   // TM
     {
-        Rule r;
-        std::string right, Y, dir;
+        std::string left, right;
         const std::string usage = "Write a move as  read -> write, L  (or R, or N to stay). Got \""
                                   + line + "\".";
-        if (!split_arrow(line, r.read, right)) throw std::invalid_argument(usage);
-        if (split_comma(right, Y, dir)) r.write = Y;
-        else { dir = right; r.write = r.read; }              // "0 -> R" keeps the 0
+        if (!split_arrow(line, left, right)) throw std::invalid_argument(usage);
+        std::vector< std::string > parts = split_label(right);
+        std::string dir = parts.empty() ? "" : parts.back();
         if (dir == "l") dir = "L";
         if (dir == "r") dir = "R";
         if (dir == "n" || dir == "S" || dir == "s") dir = "N";      // neutral, stay
         if (dir != "L" && dir != "R" && dir != "N") throw std::invalid_argument(usage);
-        one_symbol(r.read, line);
-        one_symbol(r.write, line);
-        r.move = dir[0];
-        add_unique(rules, r);
+        parts.pop_back();
+        const Symbols read = on_tape(split_label(left));
+        const Symbols write = parts.empty() ? read : on_tape(parts);    // "0 -> R" keeps the 0
+        if (read.empty() || right[0] == ',')
+            throw std::invalid_argument("A symbol is missing in \"" + line + "\".");
+        if (write.size() > 1 && read.size() == 1)
+            throw std::invalid_argument("\"" + line + "\" writes several symbols in one move.");
+        count_moves({read, write}, line);
+        for (std::size_t i = 0; i < read.size(); ++i)
+        {
+            Rule r;
+            r.read = read[i];
+            r.write = nth(write, i);
+            r.move = dir[0];
+            add_unique(rules, r);
+        }
     }
     return rules;
 }
 
-std::string rule_text(Kind kind, const Rule & r, const std::string & epsilon)
+const LabelStyle & shown_style()
 {
-    auto text = [&](const std::string & s) { return s.empty() ? epsilon : s; };
-    switch (kind)
-    {
-        case Kind::PDA:
-            return text(r.read) + ", " + text(r.pop) + " → " + (r.push.empty() ? epsilon : word_text(r.push));
-        case Kind::TM:
-            return r.read + " → " + r.write + ", " + r.move;
-        default:
-            return text(r.read);
-    }
+    static const LabelStyle s{shown_symbol, shown_word, "…", "…", " → "};
+    return s;
 }
+
+std::vector< LabelPart > label_parts(Kind kind, const std::vector< Rule > & rules, const LabelStyle & style)
+{
+    const std::size_t WIDTH = 24;               // of a list of symbols in front of an arrow
+    std::vector< LabelPart > parts;
+    const bool list = kind == Kind::DFA || kind == Kind::NFA;
+    for (int i = 0; i < int(rules.size()); i = parts.back().last + 1)
+    {
+        const Rule & a = rules[i];
+        if (kind == Kind::TM && end_of_list(rules, i) > i)
+        {
+            const std::vector< Rule > all = reads(rules, i, end_of_list(rules, i));
+            const auto shown = label_parts(Kind::DFA, all), written = label_parts(Kind::DFA, all, style);
+            LabelPart part{i, i, ""};
+            std::size_t width = 0;
+            for (std::size_t k = 0; k < shown.size(); ++k)
+            {
+                width += code_points(shown[k].text).size() + 2;
+                if (k > 0 && width > WIDTH) break;
+                part.last = i + shown[k].last;
+                part.text += (k > 0 ? ", " : "") + written[k].text;
+            }
+            if (part.last > i)
+            {
+                bool keep = true;
+                for (int k = i; k <= part.last; ++k) keep = keep && rules[k].read == rules[k].write;
+                part.text += style.arrow + (keep ? "" : style.symbol(a.write) + ", ") + a.move;
+                parts.push_back(part);
+                continue;
+            }
+        }
+        const int last = end_of_range(rules, i);
+        const Symbols from = places(a), to = places(rules[last]);
+        std::vector< std::string > text;
+        bool spaced = false;                    // the symbols of the push
+        for (std::size_t k = 3; k < from.size(); ++k)
+            spaced = spaced || from[k] != to[k] || code_points(from[k]).size() > 1;
+        for (std::size_t k = 0; k < from.size(); ++k)
+            text.push_back(style.symbol(from[k])
+                           + (from[k] == to[k] ? "" : (list ? style.list_dots : style.dots) + style.symbol(to[k])));
+        const std::vector< std::string > push(text.begin() + 3, text.end());
+        std::string s = text[0];
+        if (kind == Kind::PDA)
+            s += ", " + text[1] + style.arrow + (push.empty() ? style.symbol("") : style.word(push, spaced));
+        if (kind == Kind::TM) s += style.arrow + text[2] + ", " + a.move;
+        parts.push_back({i, last, s});
+    }
+    return parts;
+}
+
+std::string rule_text(Kind kind, const Rule & r) { return label_parts(kind, {r}).at(0).text; }
 
 std::string rules_text(Kind kind, const std::vector< Rule > & rules)
 {
+    static const LabelStyle typed{typed_symbol, typed_word, "..", "..", " → "};
     std::vector< std::string > parts;
-    if (kind != Kind::DFA && kind != Kind::NFA)
-    {
-        for (const Rule & r : rules) parts.push_back(rule_text(kind, r, TYPED_EPSILON));
-        return join(parts, "\n");
-    }
-    for (const LabelPart & p : label_parts(rules))
-    {
-        std::string s = p.text == EPSILON ? TYPED_EPSILON : p.text;
-        if (p.first < p.last) s = rules[p.first].read + ".." + rules[p.last].read;
-        for (const auto & e : escapes()) if (rules[p.first].read == e.second) s = e.first;
-        parts.push_back(s);
-    }
-    return join(parts, ", ");
+    for (const LabelPart & p : label_parts(kind, rules, typed)) parts.push_back(p.text);
+    return join(parts, kind == Kind::DFA || kind == Kind::NFA ? ", " : "\n");
 }
 
-std::vector< LabelPart > label_parts(const std::vector< Rule > & rules)
+std::vector< std::string > parse_alphabet(Kind kind, const std::string & text)
 {
-    std::vector< LabelPart > parts;
-    const int n = int(rules.size());
-    for (int i = 0; i < n;)
-    {
-        int last = i;
-        while (last + 1 < n && follows(rules[last].read, rules[last + 1].read)) ++last;
-        if (last < i + 4) last = i;
-        const std::string a = rules[i].read.empty() ? EPSILON : rules[i].read;
-        parts.push_back({i, last, last > i ? a + "…" + rules[last].read : a});
-        i = last + 1;
-    }
-    return parts;
+    std::vector< std::string > parts = split_label(text), v;
+    if (parts.size() == 1 && symbols_of(parts[0]) == Symbols{parts[0]}) parts = code_points(parts[0]);
+    for (const std::string & p : parts)
+        for (const std::string & a : symbols_of(p))
+            if (!a.empty()) v.push_back(a);
+            else if (kind == Kind::TM) v.push_back(p);          // ~ is a symbol on a tape
+    return v;
+}
+
+std::string alphabet_text(const std::vector< std::string > & symbols)
+{
+    std::vector< Rule > rules(symbols.size());
+    for (std::size_t i = 0; i < symbols.size(); ++i) rules[i].read = symbols[i];
+    return rules_text(Kind::DFA, rules);
 }
 
 std::vector< std::string > code_points(const std::string & s)

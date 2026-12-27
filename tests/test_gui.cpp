@@ -819,6 +819,55 @@ TEST_F(Gui, ManySymbolsShareALabel)
     EXPECT_EQ(label(c, 0, 1), all);
 }
 
+// The same shorthand on the arrows of the other machines.
+TEST_F(Gui, RangesWorkOnEveryArrow)
+{
+    struct Case { Kind kind; const char * typed, * opened; std::size_t moves; };
+    for (const Case & x : {Case{Kind::NFA, "a..z, ~", "a..z, ~", 27u}, Case{Kind::PDA, "a..z, ~ -> a..z", "a..z, ~ → a..z", 26u},
+                           Case{Kind::TM, "a..z -> A..Z, R; 0, 1 -> R", "a..z → A..Z, R\n0, 1 → R", 28u}})
+    {
+        Canvas * c = blank(x.kind);
+        drop(c, {200, 200}, "state");
+        drop(c, {420, 200}, "accepting");
+        drag(c, c->statePoint(0, true), c->statePoint(1));
+        type(c, x.typed);
+        ASSERT_TRUE(c->machine().edge(0, 1)) << x.typed;
+        const std::vector< core::Rule > rules = c->machine().edge(0, 1)->rules;
+        EXPECT_EQ(rules.size(), x.moves) << x.typed;
+        EXPECT_EQ(verdict("k"), "Accepted") << x.typed;
+        EXPECT_NE(verdict("?"), "Accepted") << x.typed;
+
+        QTest::mouseDClick(c->viewport(), Qt::LeftButton, {}, c->edgePoint(0, 1));
+        ASSERT_TRUE(editor(c)->isVisible()) << x.typed;
+        EXPECT_EQ(editor(c)->toPlainText().toStdString(), x.opened);
+        QTest::keyClick(editor(c), Qt::Key_Return);
+        EXPECT_EQ(c->machine().edge(0, 1)->rules, rules) << x.typed;
+    }
+
+    // ranges that do not fit together are explained, and nothing is lost
+    Canvas * c = canvas(Kind::TM);
+    const auto before = c->machine();
+    QTest::mouseDClick(c->viewport(), Qt::LeftButton, {}, c->edgePoint(0, 1));
+    editor(c)->selectAll();
+    type(c, "a..z -> 0..9, R");
+    EXPECT_TRUE(editor(c)->isVisible());
+    QTest::keyClick(editor(c), Qt::Key_Escape);
+    EXPECT_TRUE(c->machine() == before);
+
+    // and the alphabet takes ranges too
+    auto * tab = window.machineTab(Kind::DFA);
+    show(tab);
+    tab->newDocument();
+    for (QLineEdit * e : tab->findChildren< QLineEdit * >())
+        if (e->toolTip().contains("Extra input symbols"))
+        {
+            QTest::keyClicks(e, "0..9, x");
+            QTest::keyClick(e, Qt::Key_Return);
+            EXPECT_EQ(e->text(), QString("0..9, x"));
+        }
+    EXPECT_EQ(tab->machine().alphabet.size(), 11u);
+}
+
 // Saving after a conversion must not overwrite the file that was open in the
 // tab the result went to.
 TEST_F(Gui, ConversionDetachesTheTargetFromItsFile)
@@ -963,7 +1012,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> Y X", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab

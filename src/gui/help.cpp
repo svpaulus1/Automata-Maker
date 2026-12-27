@@ -32,7 +32,8 @@ namespace
             {"dfa", "DFA and NFA", {
                 {"", "What you type on the arrows"},
                 {"a, b", "Two moves: one that reads a and one that reads b."},
-                {"0..9", "A move for every digit; <code>a..z</code> works too. Five or more in a row are shown as 0&hellip;9."},
+                {"0..9", "A move for every digit; <code>a..z</code> works too, or a part such as <code>a..f</code>. Five "
+                         "or more in a row are shown as 0&hellip;9."},
                 {"\\s &nbsp;&#x2423;", "The space as a symbol. Type <code>\\s</code>; the app shows it as &#x2423;. In "
                                       "the input of such a machine, a space is a symbol too."},
                 {"\\, &nbsp;\\~ &nbsp;\\\\", "The symbols <code>,</code> and <code>~</code> and <code>\\</code> themselves."},
@@ -112,6 +113,9 @@ namespace
                                    "type <code>eps</code> or <code>epsilon</code>."},
                 {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
                 {"a, X -&gt; ~", "Put nothing on the stack: X is only removed."},
+                {"0..9, ~ -&gt; X", "A move for every digit: each one puts an X on the stack."},
+                {"a..z, a..z -&gt; ~", "26 moves. Ranges in the same move go through their symbols together, so this reads "
+                                    "a and removes a, reads b and removes b, and so on. They have to be equally long."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
                 {"Z", "The symbol that is on the stack at the start. You can change it under Settings."},
                 {"", "Steps"},
@@ -132,6 +136,10 @@ namespace
                 {"L &nbsp;R", "Move the head one cell to the left or to the right."},
                 {"N", "Neutral: the head stays where it is. You can also type <code>S</code> (stay)."},
                 {"0 -&gt; R", "Short for <code>0 -&gt; 0, R</code>: leave the cell as it is."},
+                {"0, 1 -&gt; R", "Two moves with the same action. Moves on one arrow that write the same symbol, or leave "
+                              "the cell as it is, are shown like this too."},
+                {"0..9 -&gt; X, R", "A move for every digit. Five or more in a row are shown as 0&hellip;9."},
+                {"a..z -&gt; A..Z, R", "26 moves: a becomes A, b becomes B, and so on. Both ranges have to be equally long."},
                 {";", "Separates moves, like a new line. <code>/</code> works like <code>-&gt;</code>."},
                 {"B", "The blank: what is in a cell that has never been written. You can change it under Settings."},
                 {"", "Steps"},

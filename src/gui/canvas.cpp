@@ -171,7 +171,7 @@ public:
         if (kind == Kind::DFA || kind == Kind::NFA)
         {
             // symbols share lines, wrapped so that long lists stay compact
-            for (const core::LabelPart & part : core::label_parts(rules))
+            for (const core::LabelPart & part : core::label_parts(kind, rules))
             {
                 const QString s = QString::fromStdString(part.text);
                 if (lines.isEmpty() || lines.back().size() + s.size() > 22)
@@ -185,10 +185,11 @@ public:
             }
         }
         else
-            for (std::size_t i = 0; i < rules.size(); ++i)
+            for (const core::LabelPart & part : core::label_parts(kind, rules))
             {
-                lines << QString::fromStdString(core::rule_text(kind, rules[i]));
-                line_rules.push_back({int(i)});
+                lines << QString::fromStdString(part.text);
+                line_rules.push_back({});
+                for (int i = part.first; i <= part.last; ++i) line_rules.back().insert(i);
             }
         const QFontMetricsF fm(label_font());
         qreal w = 0;
@@ -967,9 +968,11 @@ void Canvas::editEdge(int from, int to)
         case Kind::DFA: hint = tr("Symbols, e.g.  a, b  or  0..9\nEnter saves, Esc cancels"); break;
         case Kind::NFA: hint = tr("Symbols, e.g.  a, b  or  0..9.  Leave blank or type ~ or eps for ε (read nothing).\nEnter saves, Esc cancels"); break;
         case Kind::PDA: hint = tr("read, pop -> push   e.g.  a, X -> Y X\n"
-                                  "Type ~ or eps for ε (nothing). Shift+Enter for another move."); break;
+                                  "~ or eps is ε (nothing), 0..9 is every digit.\n"
+                                  "Shift+Enter for another move."); break;
         case Kind::TM:  hint = tr("read -> write, L, R or N (stay)   e.g.  0 -> X, R\n"
-                                  "Blank is %1. Shift+Enter for another move.")
+                                  "Type 0..9 for every digit. Blank is %1.\n"
+                                  "Shift+Enter for another move.")
                                    .arg(QString::fromStdString(machine_.blank)); break;
     }
     const EdgeItem * item = edges_.value({from, to});
