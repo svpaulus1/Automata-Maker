@@ -79,6 +79,7 @@ namespace core
     const std::size_t TM_SHOWN_STEPS = 2000;    // steps kept for the animation
     const std::size_t MAX_WORD       = 200;     // symbols, for a PDA or CFG
     const std::size_t MAX_STATES     = 200;     // largest machine drawn
+    const std::size_t MAX_RULES      = 3000;    // largest grammar made from a PDA
 
     // Run m on the input text.  Throws std::invalid_argument if m has a fatal
     // problem (see validate()).  The view changes the steps, not the verdict.
@@ -109,6 +110,15 @@ namespace core
     Conversion regex_to_nfa(const std::string & regex, bool shorthand = false);     // Thompson
     Conversion regex_to_dfa(const std::string & regex, bool shorthand = false);     // minimal DFA
     Conversion grammar_to_pda(const std::string & text, bool spaced);
+
+    // The triple construction.  The variables have names like [p,X,q], so the
+    // symbols of the text are separated by spaces.
+    struct GrammarText
+    {
+        std::string text;
+        std::string report;                     // what the variables stand for
+    };
+    GrammarText pda_to_grammar(const Machine & m);
 }
 
 #endif

@@ -91,6 +91,12 @@ namespace
                                 "<code>;</code>. The first variable is the start variable."},
                 {"|", "Or: <code>S -&gt; a | b</code> is short for two rules."},
                 {"~", "The empty string, which the app shows as &epsilon;: <code>S -&gt; ~</code> removes S."},
+                {"", "Variables of a grammar that was made from a PDA"},
+                {"[p,X,q]", "Generates what the PDA can read while it goes from state p to state q and removes X from the "
+                            "stack."},
+                {"[p,X,*]", "Generates what the PDA can read while it goes from state p to an accepting state without "
+                            "removing X. It can replace X by other symbols."},
+                {"[p,X,Y,q]", "The same for several symbols on the stack, with X on top."},
                 {"", "Derivation"},
                 {"&rArr;", "One step: one variable is replaced. The underlined variable is the one that is replaced "
                            "next, and the coloured symbols are new."},
@@ -107,8 +113,11 @@ namespace
                 {"0 E 1 + 6", "The stack, top last: symbols, and the parser states between them."}}},
             {"pda", "PDA", {
                 {"", "What you type on the arrows"},
-                {"a, X -&gt; Y X", "Read a, take X off the top of the stack, then put Y X on it. The first symbol, Y, "
-                                   "becomes the new top."},
+                {"a, X -&gt; YX", "Read a and take X off the top of the stack. Then put two symbols on it, first X and "
+                                  "then Y, so that Y, the one on the left, is the new top."},
+                {"a, X -&gt; Y Z0", "Two symbols again, Y and Z0. A space only shows where a symbol ends and never goes "
+                                    "on the stack. You need it for symbols with more than one character, such as Z0; "
+                                    "<code>Y X</code> is the same as <code>YX</code>."},
                 {"~, X -&gt; Y", "Read nothing. The app shows every <code>~</code> as &epsilon;. You can also "
                                    "type <code>eps</code> or <code>epsilon</code>."},
                 {"a, ~ -&gt; Y", "Take nothing off the stack: Y goes on top of whatever is there."},
@@ -128,7 +137,8 @@ namespace
                 {"", "Definition"},
                 {"Gamma", "&Gamma;, the stack alphabet."},
                 {"Z0", "The symbol that is on the stack at the start."},
-                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to state p and replace X by Y X. "
+                {"delta(q, a, X) = {(p, [Y, X])}", "In state q, reading a with X on top: go to state p and replace X by the two "
+                                                   "symbols Y and X, with Y on top. "
                                                    "<code>[]</code> puts nothing back."}}},
             {"tm", "Turing machine", {
                 {"", "What you type on the arrows"},

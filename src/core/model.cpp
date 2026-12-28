@@ -537,7 +537,7 @@ std::vector< Rule > parse_rules(const Machine & m, const std::string & text)
             std::string left, right, a, X;
             if (!split_arrow(line, left, right) || !split_comma(left, a, X))
                 throw std::invalid_argument("Write a move as  read, pop -> push  (for example "
-                                            "a, X -> Y X). Got \"" + line + "\".");
+                                            "a, X -> YX). Got \"" + line + "\".");
             std::vector< Symbols > places{one_part(a, line), one_part(X, line)};
             std::vector< std::string > known = work_alphabet(m);
             known.insert(known.end(), places[1].begin(), places[1].end());

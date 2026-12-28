@@ -61,6 +61,8 @@ int TreeView::visibleNodes() const
 }
 
 // Leaves are placed side by side, parents in the middle above their children.
+// Every node has the space from where it starts to x for itself and what is
+// below it, so nothing can overlap.
 void TreeView::layoutTree()
 {
     pos_.assign(tree_.size(), QPointF());
@@ -69,6 +71,11 @@ void TreeView::layoutTree()
     if (tree_.empty()) return;
     const QFontMetricsF fm(font());
     double x = 0;
+    std::function< void(int, double) > shift = [&](int id, double by)
+    {
+        pos_[id].rx() += by;
+        for (int c : tree_[id].children) shift(c, by);
+    };
     std::function< void(int, int) > place = [&](int id, int depth)
     {
         const core::TreeNode & n = tree_[id];
@@ -81,13 +88,25 @@ void TreeView::layoutTree()
         }
         else
         {
+            const double left = x;
             for (int c : n.children) place(c, depth + 1);
             pos_[id] = QPointF((pos_[n.children.front()].x() + pos_[n.children.back()].x()) / 2, y);
+            const double out = left - (pos_[id].x() - width_[id] / 2);
+            if (out > 0)                        // wider than what is below it
+            {
+                shift(id, out);
+                x += out;
+            }
             x = std::max(x, pos_[id].x() + width_[id] / 2 + 12);
         }
-        bounds_ |= QRectF(pos_[id] - QPointF(width_[id] / 2, 15), QSizeF(width_[id], 30));
     };
     place(0, 0);
+    for (std::size_t i = 0; i < tree_.size(); ++i) bounds_ |= nodeRect(int(i));
+}
+
+QRectF TreeView::nodeRect(int id) const
+{
+    return QRectF(pos_[id] - QPointF(width_[id] / 2, 15), QSizeF(width_[id], 30));
 }
 
 //-----------------------------------------------------------------------------

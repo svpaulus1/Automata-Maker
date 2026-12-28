@@ -97,6 +97,14 @@ void MainWindow::addTab(DocumentTab * tab, const QString & title)
         regex_->setRegex(regex, input, description);
         updateTitle();
     });
+    connect(tab, &DocumentTab::grammarProduced, this,
+            [this](const QString & grammar, const QString & input, const QString & description, const QString & report)
+    {
+        tabs_->setCurrentWidget(grammar_);
+        grammar_->path.clear();
+        grammar_->setGrammar(grammar, input, description, report);
+        updateTitle();
+    });
 }
 
 MachineTab * MainWindow::machineTab(Kind kind) const { return machines_[int(kind)]; }

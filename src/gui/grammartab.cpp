@@ -102,26 +102,38 @@ GrammarTab::GrammarTab(QWidget * parent) : DocumentTab(parent)
     info_->addTab(cyk_page, tr("CYK table"));
     info_->addTab(slr, tr("Shift-reduce"));
     info_->addTab(description_ = newDescriptionBox(), tr("Description"));
+    report_ = new QPlainTextEdit;
+    report_->setObjectName("report");
+    report_->setReadOnly(true);
+    report_->setFont(theme::mono());
+    info_->addTab(report_, tr("Conversion"));
+    info_->setTabVisible(info_->indexOf(report_), false);
     auto * right = new QWidget;
     auto * right_box = new QVBoxLayout(right);
     right_box->setContentsMargins(4, 2, 12, 4);
     right_box->addWidget(info_);
 
-    auto * split = new QSplitter;
-    split->addWidget(left);
-    split->addWidget(middle);
-    split->addWidget(right);
-    split->setSizes({280, 480, 480});
-    split->setChildrenCollapsible(false);
+    split_ = new QSplitter;
+    split_->addWidget(left);
+    split_->addWidget(middle);
+    split_->addWidget(right);
+    split_->setSizes({280, 480, 480});
+    split_->setChildrenCollapsible(false);
 
     run_ = new RunBar;
     auto * box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
     box->setSpacing(0);
-    box->addWidget(split, 1);
+    box->addWidget(split_, 1);
     box->addWidget(run_);
 
-    connect(text_, &QPlainTextEdit::textChanged, run_, &RunBar::reset);
+    connect(text_, &QPlainTextEdit::textChanged, this, [this]
+    {
+        // undo and redo of setGrammar() also change how the symbols are separated
+        const QString t = text_->toPlainText();
+        if (before_ && (t == *before_ || t == after_)) spaced_->setChecked(t == after_);
+        run_->reset();
+    });
     for (QPlainTextEdit * t : {text_, description_})
         connect(t->document(), &QTextDocument::modificationChanged, this, &DocumentTab::modifiedChanged);
     connect(spaced_, &QCheckBox::clicked, this, [this]
@@ -193,7 +205,7 @@ void GrammarTab::compute()
     QList< QStringList > steps;
     for (const core::ShiftReduceStep & s : result_.slr_steps) steps << QStringList{qs(s.stack), qs(s.input), qs(s.action)};
     slr_steps_->setRows(steps);
-    if (info_->currentWidget() == description_) info_->setCurrentIndex(0);
+    if (info_->currentWidget() == description_ || info_->currentWidget() == report_) info_->setCurrentIndex(0);
     loadDerivation();
 }
 
@@ -273,8 +285,41 @@ void GrammarTab::showStep(int index, int)
     tree_->setStep(index, index + 1 < int(d.steps.size()) ? d.steps[index + 1].expanded : -1);
 }
 
+void GrammarTab::setGrammar(const QString & text, const QString & input, const QString & description,
+                            const QString & report)
+{
+    before_.reset();
+    if (!spaced_->isChecked()) before_ = text_->toPlainText();
+    after_ = text;
+    // selecting and inserting (rather than setPlainText) keeps the undo history
+    text_->selectAll();
+    text_->insertPlainText(text);
+    spaced_->setChecked(true);
+    text_->moveCursor(QTextCursor::Start);
+    description_->selectAll();
+    description_->insertPlainText(description);
+    run_->reset();
+    run_->setInput(input);
+    report_->setPlainText(report);
+    info_->setTabVisible(info_->indexOf(report_), true);
+    info_->setCurrentWidget(report_);
+
+    // make room for the longest rule, as long as the tree can still be read
+    double longest = 0;
+    for (const QString & line : text.split('\n'))
+        longest = std::max(longest, QFontMetricsF(text_->font()).horizontalAdvance(line));
+    QList< int > sizes = split_->sizes();
+    const int more = std::min(int(longest) + 60 - sizes[0], sizes[1] - 300);
+    if (more <= 0) return;
+    sizes[0] += more;
+    sizes[1] -= more;
+    split_->setSizes(sizes);
+}
+
 void GrammarTab::start(const QString & text, bool spaced, const QString & input, const QString & description)
 {
+    before_.reset();
+    info_->setTabVisible(info_->indexOf(report_), false);
     text_->setPlainText(text);
     spaced_->setChecked(spaced);
     run_->setInput(input);

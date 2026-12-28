@@ -46,6 +46,8 @@ signals:
     // the tab they belong to.
     void machineProduced(const core::Machine & m, const QString & input, const QString & report);
     void regexProduced(const QString & regex, const QString & input, const QString & description);
+    void grammarProduced(const QString & grammar, const QString & input, const QString & description,
+                         const QString & report);
 };
 
 #endif
