@@ -7,6 +7,8 @@
 #include "latex.h"
 #include "layout.h"
 
+#include "CFG.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -408,6 +410,137 @@ TEST(Grammar, DerivationsAndParsers)
             check_trace(m, run(m, w));
         }
     }
+}
+
+// The grammar of a PDA generates exactly the words that the PDA accepts.
+TEST(Convert, PdaToGrammar)
+{
+    for (const auto & ex : machine_examples(Kind::PDA))
+    {
+        const GrammarText g = pda_to_grammar(ex.machine);
+        EXPECT_TRUE(run_grammar(g.text, true, ex.input).accepted) << ex.title;
+        EXPECT_NE(g.report.find("Triple construction"), std::string::npos);
+        if (ex.title.find("letters") != std::string::npos) continue;            // 26 symbols: see below
+        const std::string symbols = join(input_alphabet(ex.machine), "");
+        for (const std::string & w : words(symbols, 6))
+            EXPECT_EQ(run_grammar(g.text, true, w).accepted, accepts(ex.machine, w)) << ex.title << ": " << w;
+    }
+    const std::string letters = pda_to_grammar(machine_examples(Kind::PDA).back().machine).text;
+    for (const std::string w : {"", "x", "noon", "racecar"}) EXPECT_TRUE(run_grammar(letters, true, w).accepted) << w;
+    for (const std::string w : {"ab", "racecars"}) EXPECT_FALSE(run_grammar(letters, true, w).accepted) << w;
+
+    // one rule per line, the ones of the start variable first
+    EXPECT_EQ(pda_to_grammar(machine_examples(Kind::PDA)[0].machine).text,
+              "S -> [q0,Z,*]\n[q0,Z,*] -> 0 [q0,X,q1] [q1,Z,*]\n[q0,X,q1] -> 0 [q0,X,q1] [q1,X,q1]\n[q0,X,q1] -> 1\n"
+              "[q1,Z,*] -> [q2,Z,*]\n[q1,X,q1] -> 1\n[q2,Z,*] -> ~");
+
+    // a grammar that becomes a PDA and a grammar again
+    for (const char * text : {"S -> aSb | ~", "S -> SS | aSb | ~", "S -> aSa | bSb | a | b"})
+    {
+        const std::string back = pda_to_grammar(grammar_to_pda(text, false).machine).text;
+        for (const std::string & w : words("ab", 5))
+            EXPECT_EQ(run_grammar(back, true, w).accepted, run_grammar(text, false, w).accepted) << text << ": " << w;
+    }
+}
+
+TEST(Convert, RandomPdasToGrammars)
+{
+    std::mt19937 rng(5);
+    int accepted = 0, rejected = 0;
+    for (int round = 0; round < 120; ++round)
+    {
+        Machine m;
+        m.kind = Kind::PDA;
+        m.empty_stack = round % 2;
+        m.alphabet = {"a", "b"};
+        const int n = 1 + int(rng() % 3);
+        for (int i = 0; i < n; ++i) m.add_state(0, 0, rng() % 2 == 0);
+        const std::vector< std::string > read{"a", "b", "a", "b", ""}, stack{"Z", "X", ""};
+        for (int k = 3 + int(rng() % 6); k > 0; --k)
+        {
+            const int p = m.states[rng() % n].id, q = m.states[rng() % n].id;
+            Rule r;
+            r.read = read[rng() % 5];
+            r.pop = stack[rng() % 3];
+            for (int i = int(rng() % 3); i > 0; --i) r.push.push_back(stack[rng() % 2]);
+            if (!m.edge(p, q)) m.edges.push_back({p, q, {}});
+            m.edge(p, q)->rules.push_back(r);
+        }
+        const std::string text = pda_to_grammar(m).text;
+        const auto G = CFG< std::string >::from_string(library_grammar(text, true));
+        for (const std::string & w : words("ab", 3))
+        {
+            const bool yes = accepts(m, w);
+            ++(yes ? accepted : rejected);
+            ASSERT_EQ(G.accepts(code_points(w)), yes) << "round " << round << ", word " << w << "\n" << text;
+        }
+    }
+    EXPECT_GT(accepted, 150);
+    EXPECT_GT(rejected, 300);
+}
+
+TEST(Convert, NamesInTheGrammarOfAPda)
+{
+    // S is an input symbol, and the names of the states cannot be used as they are
+    Machine m;
+    m.kind = Kind::PDA;
+    const int p = m.add_state(0, 0, false, "read S"), q = m.add_state(150, 0, true, "read|S"),
+              r = m.add_state(300, 0, true, "x->y;");
+    m.start = p;
+    m.edges.push_back({p, p, parse_rules(m, "S, ~ -> X")});
+    m.edges.push_back({p, q, parse_rules(m, "~, X -> ~")});
+    m.edges.push_back({q, r, parse_rules(m, "\\s, X -> ~")});
+    m.edges.push_back({r, r, parse_rules(m, "\\,, X -> ~")});
+    const GrammarText g = pda_to_grammar(m);
+    EXPECT_EQ(g.text.compare(0, 6, "S' -> "), 0) << g.text;
+    EXPECT_NE(g.report.find("S' generates"), std::string::npos) << g.report;
+    for (const std::string & w : words("S ,", 5))
+        EXPECT_EQ(run_grammar(g.text, true, w).accepted, accepts(m, w)) << w << "\n" << g.text;
+    EXPECT_TRUE(run_grammar(g.text, true, "SSS ,").accepted);
+
+    // symbols that mean something else in a grammar
+    for (const std::string bad : {"|", "\\~"})
+    {
+        m.edges[0].rules = parse_rules(m, bad + ", ~ -> X");
+        EXPECT_ANY_THROW(pda_to_grammar(m)) << bad;
+    }
+    // but only if they are read
+    m.edges[0].rules = parse_rules(m, "a, ~ -> |");
+    m.edges[1].rules = parse_rules(m, "b, | -> ~");
+    m.edges[2].rules = parse_rules(m, "b, | -> ~");
+    EXPECT_TRUE(run_grammar(pda_to_grammar(m).text, true, "aabb").accepted);
+    EXPECT_FALSE(run_grammar(pda_to_grammar(m).text, true, "abb").accepted);
+
+    // nothing is accepted
+    m.state(q)->accepting = m.state(r)->accepting = false;
+    const GrammarText none = pda_to_grammar(m);
+    EXPECT_EQ(none.text, "S -> S");
+    EXPECT_FALSE(run_grammar(none.text, true, "").accepted);
+    EXPECT_NE(none.report.find("does not accept any word"), std::string::npos);
+
+    // Every state pushes two symbols and can go anywhere.
+    Machine big;
+    big.kind = Kind::PDA;
+    for (int i = 0; i < 12; ++i) big.add_state(0, 0, true);
+    big.start = big.states[0].id;
+    for (const State & a : big.states)
+        for (const State & b : big.states) big.edges.push_back({a.id, b.id, parse_rules(big, "a, X -> XX; b, X -> ~; a, Z -> XZ")});
+    try
+    {
+        pda_to_grammar(big);
+        ADD_FAILURE() << "too many rules";
+    }
+    catch (const std::runtime_error & e) { EXPECT_NE(std::string(e.what()).find("too many"), std::string::npos) << e.what(); }
+    for (int i = 0; i < 40; ++i) big.add_state(0, 0, true);
+    for (const State & a : big.states)
+        for (const State & b : big.states)
+            if (!big.edge(a.id, b.id)) big.edges.push_back({a.id, b.id, parse_rules(big, "a, X -> XX")});
+    try
+    {
+        pda_to_grammar(big);
+        ADD_FAILURE() << "too large";
+    }
+    catch (const std::runtime_error & e) { EXPECT_NE(std::string(e.what()).find("too large"), std::string::npos) << e.what(); }
 }
 
 TEST(Regex, DerivativesAndTree)

@@ -321,9 +321,16 @@ QWidget * MachineTab::buildSide()
         addConversion(grid, tr("To DFA"), tr("Subset construction"), elsewhere(core::nfa_to_dfa));
         addConversion(grid, tr("To regex"), tr("State elimination"), to_regex);
     }
+    if (kind_ == Kind::PDA)
+        addConversion(grid, tr("To grammar"), tr("A grammar that generates the words this PDA accepts (triple construction)"),
+                      [this]
+        {
+            const core::GrammarText g = core::pda_to_grammar(canvas_->machine());
+            emit grammarProduced(qs(g.text), run_->input(), description_->toPlainText(), qs(g.report));
+        });
     addConversion(grid, tr("Rename states"), tr("Call the states q0, q1, ... starting at the start state"),
                   here(core::renumber));
-    box->addWidget(heading(kind_ == Kind::DFA || kind_ == Kind::NFA ? tr("Convert") : tr("Tools")));
+    box->addWidget(heading(kind_ == Kind::TM ? tr("Tools") : tr("Convert")));
     box->addLayout(grid);
 
     // settings

@@ -5,6 +5,8 @@
 
 #include <map>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace core
 {
@@ -893,5 +895,88 @@ Conversion grammar_to_pda(const Str & text, bool spaced)
     c.report = "One state, accepting by empty stack. The " + EPSILON + "-moves replace a variable by the "
                "right hand side of a rule; the other moves match a terminal with the input.";
     return c;
+}
+
+GrammarText pda_to_grammar(const Machine & m)
+{
+    typedef Pda::CFG_symbol_type Symbol;
+    require_runnable(m);
+    const Pda P = to_pda(m);
+
+    // Do not even start if there could be millions of rules: one for every
+    // pair of states, for each move that pushes two or more symbols.
+    const double n = double(m.states.size());
+    double size = 0;
+    auto count = [&](const auto & delta)
+    {
+        for (const auto & kv : delta)
+            for (const auto & move : kv.second)
+                size += move.second.empty() ? 1 : move.second.size() == 1 ? n : n * n;
+    };
+    count(P.delta());
+    count(P.epsilon());
+    const Str hint = " It gets smaller with fewer states, or fewer symbols on the stack.";
+    if (size > 200000) throw std::runtime_error("The grammar of this PDA would be too large." + hint);
+    const auto G = P.to_CFG();
+    if (G.R().size() > MAX_RULES)
+        throw std::runtime_error("The grammar of this PDA has " + std::to_string(G.R().size())
+                                 + " rules, which is too many to show." + hint);
+
+    std::unordered_set< Str > taken;
+    for (const auto & rule : G.R())
+        for (const Symbol & x : rule.second)
+        {
+            if (x.kind != Symbol::TERMINAL) continue;
+            const Str & a = *x.terminal;
+            if (is_epsilon(a) || a.find_first_of(" \t\r\n;|") != Str::npos || a.find("->") != Str::npos)
+                throw std::invalid_argument("The PDA reads the symbol " + a + ", which has another meaning in a "
+                                            "grammar. Use a different symbol on the arrows.");
+            taken.insert(a);
+        }
+
+    // Names of states can have characters that a variable cannot have.
+    std::unordered_map< Symbol, Str > names;
+    bool several = false, to_final = false, to_state = false;
+    auto text_of = [&](const Symbol & x) -> Str
+    {
+        if (x.kind == Symbol::TERMINAL) return *x.terminal;
+        const auto it = names.find(x);
+        if (it != names.end()) return it->second;
+        several = several || x.stack.size() > 1;
+        to_final = to_final || x.kind == Symbol::TO_FINAL;
+        to_state = to_state || x.kind == Symbol::TO_STATE;
+        Str s = x.str();
+        for (std::size_t i = s.find("->"); i != Str::npos; i = s.find("->")) s.replace(i, 2, "_");
+        for (char & c : s) if (Str(" \t\r\n;|").find(c) != Str::npos) c = '_';
+        while (!taken.insert(s).second) s += "'";
+        return names[x] = s;
+    };
+
+    GrammarText g;
+    for (const auto & rule : G.R())             // one per line: the names are long
+    {
+        g.text += (g.text.empty() ? "" : "\n") + text_of(rule.first) + " ->";
+        for (const Symbol & x : rule.second) g.text += " " + text_of(x);
+        if (rule.second.empty()) g.text += " " + TYPED_EPSILON;
+    }
+    if (g.text.empty())
+    {
+        g.text = "S -> S";
+        g.report = "This PDA does not accept any word, so the grammar must not generate any: S can only be "
+                   "replaced by S.";
+        return g;
+    }
+    auto number = [](std::size_t k, const Str & what) { return std::to_string(k) + " " + what + (k == 1 ? "" : "s"); };
+    g.report = "Triple construction: " + number(G.V().size(), "variable") + " and " + number(G.R().size(), "rule")
+               + ".\n\n" + text_of(G.S()) + " generates the words that the PDA accepts.";
+    if (to_state)
+        g.report += "\n\n[p,X,q] generates what the PDA can read while it goes from state p to state q and "
+                    "removes X from the stack.";
+    if (to_final)
+        g.report += "\n\n[p,X,*] generates what it can read while it goes from state p to an accepting state "
+                    "without removing X. It can replace X by other symbols.";
+    if (several)
+        g.report += "\n\nWith more symbols, such as [p,X,Y,q], the same for all of them. X is on top.";
+    return g;
 }
 }

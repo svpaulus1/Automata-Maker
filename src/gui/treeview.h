@@ -28,6 +28,7 @@ public:
 
     int visibleNodes() const;                   // used by the tests
     QRectF treeRect() const;                    // where the tree is in the widget
+    QRectF nodeRect(int id) const;              // before zooming and moving
     QSize minimumSizeHint() const override { return QSize(240, 160); }
 
 protected:

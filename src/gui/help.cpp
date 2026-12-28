@@ -91,6 +91,12 @@ namespace
                                 "<code>;</code>. The first variable is the start variable."},
                 {"|", "Or: <code>S -&gt; a | b</code> is short for two rules."},
                 {"~", "The empty string, which the app shows as &epsilon;: <code>S -&gt; ~</code> removes S."},
+                {"", "Variables of a grammar that was made from a PDA"},
+                {"[p,X,q]", "Generates what the PDA can read while it goes from state p to state q and removes X from the "
+                            "stack."},
+                {"[p,X,*]", "Generates what the PDA can read while it goes from state p to an accepting state without "
+                            "removing X. It can replace X by other symbols."},
+                {"[p,X,Y,q]", "The same for several symbols on the stack, with X on top."},
                 {"", "Derivation"},
                 {"&rArr;", "One step: one variable is replaced. The underlined variable is the one that is replaced "
                            "next, and the coloured symbols are new."},

@@ -110,7 +110,7 @@ if(AUTOMATA_BUILD_TESTS)
     include(GoogleTest)
 
     add_executable(test_core tests/test_core.cpp)
-    target_link_libraries(test_core PRIVATE core GTest::gtest_main)
+    target_link_libraries(test_core PRIVATE core automata GTest::gtest_main)
     gtest_discover_tests(test_core)
 
     find_package(Qt6 REQUIRED COMPONENTS Test)

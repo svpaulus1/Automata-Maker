@@ -673,6 +673,69 @@ TEST_F(Gui, GrammarToPda)
     EXPECT_EQ(verdict("(()"), "Rejected");
 }
 
+TEST_F(Gui, PdaToGrammar)
+{
+    GrammarTab * grammar = window.grammarTab();
+    MachineTab * pda = window.machineTab(Kind::PDA);
+    auto * text = grammar->findChild< QPlainTextEdit * >("grammar");
+    auto * info = grammar->findChild< QTabWidget * >();
+    auto page = [&] { return info->tabText(info->currentIndex()); };
+    show(grammar);
+    grammar->loadExample(3);                                // palindromes, not separated by spaces
+    const QString before = text->toPlainText();
+    auto * spaced = grammar->findChild< QCheckBox * >();
+    EXPECT_FALSE(spaced->isChecked());
+
+    show(pda);
+    pda->loadExample(0);                                    // input 000111
+    const QString description = pda->save()["description"].toString();
+    press("To grammar");
+    ASSERT_EQ(window.currentTab(), grammar);
+    EXPECT_TRUE(text->toPlainText().startsWith("S -> [q0,Z,*]\n"));
+    EXPECT_TRUE(spaced->isChecked());
+    EXPECT_TRUE(grammar->isModified());
+    EXPECT_EQ(grammar->save()["description"].toString(), description);
+    EXPECT_EQ(page(), "Conversion");
+    EXPECT_TRUE(grammar->findChild< QPlainTextEdit * >("report")->toPlainText().contains("[p,X,q]"));
+    EXPECT_EQ(grammar->runBar()->input(), "000111");
+    EXPECT_EQ(verdict("0011"), "Accepted");
+    EXPECT_EQ(page(), "Derivation");
+    EXPECT_EQ(verdict("0010"), "Rejected");
+
+    // names that are wider than what is below them do not cover their neighbours
+    EXPECT_EQ(verdict("0011"), "Accepted");
+    const TreeView * tree = grammar->treeView();
+    ASSERT_GT(tree->visibleNodes(), 10);
+    for (int i = 0; i < tree->visibleNodes(); ++i)
+        for (int j = 0; j < i; ++j) EXPECT_FALSE(tree->nodeRect(i).intersects(tree->nodeRect(j))) << i << " and " << j;
+
+    // undo and redo keep the way the symbols are separated
+    grammar->undo();
+    EXPECT_EQ(text->toPlainText(), before);
+    EXPECT_FALSE(spaced->isChecked());
+    EXPECT_EQ(verdict("abba"), "Accepted");
+    grammar->redo();
+    EXPECT_TRUE(spaced->isChecked());
+    EXPECT_EQ(verdict("0011"), "Accepted");
+
+    // the page about the conversion goes away with the grammar
+    const int conversion = 4;
+    EXPECT_EQ(info->tabText(conversion), "Conversion");
+    EXPECT_TRUE(info->isTabVisible(conversion));
+    grammar->loadExample(0);
+    EXPECT_FALSE(info->isTabVisible(conversion));
+
+    // a PDA that cannot be converted stays where it is
+    show(pda);
+    Canvas * c = blank(Kind::PDA);
+    press("To grammar");
+    EXPECT_EQ(window.currentTab(), pda);
+    drop(c, {200, 200}, "accepting");
+    press("To grammar");                                    // accepts only the empty word
+    ASSERT_EQ(window.currentTab(), grammar);
+    EXPECT_EQ(verdict(""), "Accepted");
+}
+
 //-----------------------------------------------------------------------------
 // Files
 //-----------------------------------------------------------------------------
@@ -1037,7 +1100,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> YX", "a, X -> Y Z0", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> YX", "a, X -> Y Z0", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5", "[p,X,q]"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab

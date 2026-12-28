@@ -8,9 +8,12 @@
 #include "documenttab.h"
 #include "grammar.h"
 
+#include <optional>
+
 class QCheckBox;
 class QComboBox;
 class QPlainTextEdit;
+class QSplitter;
 class QTabWidget;
 class QTableWidget;
 class QTextBrowser;
@@ -26,6 +29,9 @@ public:
 
     TreeView * treeView() const { return tree_; }
     QString derivationText() const;
+
+    // For a converted grammar whose symbols are separated by spaces; undoable.
+    void setGrammar(const QString & text, const QString & input, const QString & description, const QString & report);
 
     QString typeName() const override { return "cfg"; }
     RunBar * runBar() const override { return run_; }
@@ -52,13 +58,17 @@ private:
     QCheckBox * spaced_;
     QComboBox * order_;
     TreeView * tree_;
+    QSplitter * split_;
     QTabWidget * info_;
     QTextBrowser * lines_;
     QTableWidget * cyk_;
     StepTable * slr_steps_;
-    QPlainTextEdit * slr_table_, * description_;
+    QPlainTextEdit * slr_table_, * description_, * report_;
     RunBar * run_;
     core::GrammarRun result_;
+    // the last change to separated symbols by setGrammar()
+    std::optional< QString > before_;
+    QString after_;
 };
 
 #endif
