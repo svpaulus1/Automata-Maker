@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -52,7 +53,7 @@ class StateItem : public QGraphicsItem
 {
 public:
     enum { Type = UserType + 1 };
-    enum Look { PLAIN, WAITING, ACTIVE, GOOD, BAD };
+    enum Look { PLAIN, WAITING, VISITED, ACTIVE, GOOD, BAD };
 
     explicit StateItem(int id) : id(id)
     {
@@ -121,7 +122,7 @@ public:
             p->drawRoundedRect(body(), r, r);
         }
         QColor fill = theme::PAPER, line = isSelected() ? theme::PRIMARY : theme::INK;
-        if (look == WAITING) fill = theme::WAITING;
+        if (look == WAITING || look == VISITED) fill = theme::WAITING;
         if (look == ACTIVE) fill = theme::ACTIVE;
         if (look == GOOD) { fill = theme::GOOD_SOFT; line = theme::GOOD; }
         if (look == BAD) { fill = theme::BAD_SOFT; line = theme::BAD; }
@@ -1012,21 +1013,19 @@ void Canvas::renameState(int id)
 //-----------------------------------------------------------------------------
 // Running
 //-----------------------------------------------------------------------------
-void Canvas::showStep(const core::Step & step, int msec, const core::Verdict * verdict)
+void Canvas::showStep(const core::Step & step, int msec, const core::Verdict * verdict, const Route & route)
 {
     token_.stop();
     for (EdgeItem * e : std::as_const(edges_)) { e->setToken(-1); e->setFired({}); }
     step_ = step;
+    route_ = route;
     has_verdict_ = verdict != nullptr;
     if (verdict) verdict_ = *verdict;
-    for (const core::Fired & f : step_.fired)
-        if (EdgeItem * e = edges_.value({f.from, f.to}))
-        {
-            std::set< int > rules;
-            for (const core::Fired & g : step_.fired)
-                if (g.from == f.from && g.to == f.to) rules.insert(g.rule);
-            e->setFired(rules);
-        }
+    std::map< EdgeKey, std::set< int > > used;
+    for (const auto * moves : {&route_.moves, &step_.fired})
+        for (const core::Fired & f : *moves) used[{f.from, f.to}].insert(f.rule);
+    for (const auto & u : used)
+        if (EdgeItem * e = edges_.value(u.first)) e->setFired(u.second);
     if (msec > 0 && !step_.fired.empty())
     {
         token_.setDuration(msec);
@@ -1039,6 +1038,8 @@ void Canvas::applyStep()
 {
     for (EdgeItem * e : std::as_const(edges_)) e->setToken(-1);
     for (StateItem * s : std::as_const(states_)) s->setLook(StateItem::PLAIN);
+    for (int id : route_.states)
+        if (StateItem * s = states_.value(id)) s->setLook(StateItem::VISITED);
     for (int id : step_.waiting)
         if (StateItem * s = states_.value(id)) s->setLook(StateItem::WAITING);
     for (int id : step_.active)

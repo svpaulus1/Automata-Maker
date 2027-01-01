@@ -517,30 +517,44 @@ TEST(Convert, NamesInTheGrammarOfAPda)
     EXPECT_EQ(none.text, "S -> S");
     EXPECT_FALSE(run_grammar(none.text, true, "").accepted);
     EXPECT_NE(none.report.find("does not accept any word"), std::string::npos);
+}
 
-    // Every state pushes two symbols and can go anywhere.
-    Machine big;
-    big.kind = Kind::PDA;
-    for (int i = 0; i < 12; ++i) big.add_state(0, 0, true);
-    big.start = big.states[0].id;
-    for (const State & a : big.states)
-        for (const State & b : big.states) big.edges.push_back({a.id, b.id, parse_rules(big, "a, X -> XX; b, X -> ~; a, Z -> XZ")});
-    try
+TEST(Convert, LargePdasToGrammars)
+{
+    // Every state pushes two symbols and can go anywhere: too many rules.
+    for (const int n : {12, 50})
     {
-        pda_to_grammar(big);
-        ADD_FAILURE() << "too many rules";
+        Machine m;
+        m.kind = Kind::PDA;
+        for (int i = 0; i < n; ++i) m.add_state(0, 0, true);
+        m.start = m.states[0].id;
+        for (const State & a : m.states)
+            for (const State & b : m.states)
+                m.edges.push_back({a.id, b.id, parse_rules(m, "a, X -> XX; b, X -> ~; a, Z -> XZ")});
+        try
+        {
+            pda_to_grammar(m);
+            ADD_FAILURE() << n << " states";
+        }
+        catch (const std::runtime_error & e)
+        {
+            EXPECT_NE(std::string(e.what()).find("more than 3000 rules"), std::string::npos) << e.what();
+        }
     }
-    catch (const std::runtime_error & e) { EXPECT_NE(std::string(e.what()).find("too many"), std::string::npos) << e.what(); }
-    for (int i = 0; i < 40; ++i) big.add_state(0, 0, true);
-    for (const State & a : big.states)
-        for (const State & b : big.states)
-            if (!big.edge(a.id, b.id)) big.edges.push_back({a.id, b.id, parse_rules(big, "a, X -> XX")});
-    try
-    {
-        pda_to_grammar(big);
-        ADD_FAILURE() << "too large";
-    }
-    catch (const std::runtime_error & e) { EXPECT_NE(std::string(e.what()).find("too large"), std::string::npos) << e.what(); }
+
+    // Many states are fine if there are few ways through them: 50 a's, then 50 b's.
+    Machine chain;
+    chain.kind = Kind::PDA;
+    for (int i = 0; i <= 100; ++i) chain.add_state(0, 0, i == 100);
+    chain.start = chain.states[0].id;
+    for (int i = 0; i < 100; ++i)
+        chain.edges.push_back({chain.states[i].id, chain.states[i + 1].id, parse_rules(chain, i < 50 ? "a, ~ -> X" : "b, X -> ~")});
+    const std::string text = pda_to_grammar(chain).text;
+    EXPECT_LT(std::count(text.begin(), text.end(), '\n'), 200);
+    const std::string half(50, 'a'), word = half + std::string(50, 'b');
+    EXPECT_TRUE(run_grammar(text, true, word).accepted);
+    EXPECT_FALSE(run_grammar(text, true, word + "b").accepted);
+    EXPECT_FALSE(run_grammar(text, true, word.substr(1)).accepted);
 }
 
 TEST(Regex, DerivativesAndTree)
@@ -1205,6 +1219,40 @@ static Machine random_pda(std::mt19937 & rng)
         if (std::find(rules.begin(), rules.end(), r) == rules.end()) rules.push_back(r);
     }
     return m;
+}
+
+// The route of every branch, move by move, is a run of the PDA that ends there.
+TEST(View, RoutesOfBranches)
+{
+    int longest = 0;
+    for (const auto & ex : machine_examples(Kind::PDA))
+    {
+        const Trace t = run(ex.machine, ex.input, View::ALL_BRANCHES);
+        for (int step = 0; step < int(t.steps.size()); ++step)
+            for (int b = 0; b < int(t.steps[step].branches.size()); ++b)
+            {
+                const std::vector< int > route = branch_route(t, step, b);
+                ASSERT_EQ(route.size(), std::size_t(step + 1));
+                EXPECT_EQ(route.back(), b);
+                EXPECT_EQ(t.steps[0].branches.at(route[0]).state, ex.machine.start);
+                longest = std::max(longest, step);
+                for (int i = 1; i <= step; ++i)
+                {
+                    const Branch & from = t.steps[i - 1].branches.at(route[i - 1]), & to = t.steps[i].branches.at(route[i]);
+                    EXPECT_TRUE(from.end == Branch::GOES_ON);
+                    EXPECT_EQ(to.fired.from, from.state);
+                    EXPECT_EQ(to.fired.to, to.state);
+                    const Rule & r = ex.machine.edge(to.fired.from, to.fired.to)->rules.at(to.fired.rule);
+                    EXPECT_EQ(to.consumed, from.consumed + (r.read.empty() ? 0 : 1));
+                    if (!r.read.empty()) { EXPECT_EQ(r.read, t.input.at(from.consumed)); }
+                    std::vector< std::string > stack = r.push;
+                    if (!r.pop.empty()) { EXPECT_EQ(r.pop, from.stack.at(0)); }
+                    stack.insert(stack.end(), from.stack.begin() + (r.pop.empty() ? 0 : 1), from.stack.end());
+                    EXPECT_EQ(to.stack, stack);
+                }
+            }
+    }
+    EXPECT_GT(longest, 5);
 }
 
 TEST(View, AllBranchesOfAPda)

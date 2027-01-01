@@ -52,14 +52,16 @@ StepTable::StepTable(const QStringList & columns, int wide, QWidget * parent) : 
             Qt::QueuedConnection);
     connect(table_, &QTableWidget::cellClicked, this, [this](int row)
     {
-        emit stepClicked(steps_[row]);
-        showStep(steps_[row]);
+        const int step = steps_[row];
+        showStep(step);
         detail_->setPlainText(rowText(row, 0, "\n"));
+        emit stepClicked(step, row - firstRow(step));
     });
 }
 
 void StepTable::setRows(const QList< QStringList > & rows, const QList< int > & steps)
 {
+    from_ = to_ = -1;
     steps_ = steps;
     if (steps_.isEmpty())
         for (int i = 0; i < rows.size(); ++i) steps_ << i;
@@ -82,15 +84,36 @@ void StepTable::setRows(const QList< QStringList > & rows, const QList< int > & 
     detail_->clear();
 }
 
+int StepTable::firstRow(int step) const
+{
+    return int(std::lower_bound(steps_.begin(), steps_.end(), step) - steps_.begin());
+}
+
+void StepTable::showRoute(const std::vector< int > & rows)
+{
+    const QAbstractItemModel * m = table_->model();
+    QItemSelection all;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        from_ = to_ = firstRow(int(i)) + rows[i];
+        all.select(m->index(to_, 0), m->index(to_, m->columnCount() - 1));
+    }
+    table_->selectionModel()->select(all, QItemSelectionModel::ClearAndSelect);
+    scrollToStep();
+    detail_->setPlainText(rowText(to_, 0, "\n"));
+}
+
 void StepTable::showStep(int step)
 {
-    const int first = int(std::lower_bound(steps_.begin(), steps_.end(), step) - steps_.begin());
+    const int first = firstRow(step);
     const int last = int(std::upper_bound(steps_.begin(), steps_.end(), step) - steps_.begin()) - 1;
     if (first > last) return;
 
     const QAbstractItemModel * m = table_->model();
     table_->selectionModel()->select(QItemSelection(m->index(first, 0), m->index(last, m->columnCount() - 1)),
                                      QItemSelectionModel::ClearAndSelect);
+    from_ = first;
+    to_ = last;
     scrollToStep();
 
     if (first == last) { detail_->setPlainText(rowText(first, 0, "\n")); return; }
@@ -102,10 +125,9 @@ void StepTable::showStep(int step)
 
 void StepTable::scrollToStep()
 {
-    const QItemSelection rows = table_->selectionModel()->selection();
-    if (rows.isEmpty()) return;
-    table_->scrollTo(table_->model()->index(rows.first().bottom(), 0));
-    table_->scrollTo(table_->model()->index(rows.first().top(), 0));
+    if (from_ < 0) return;
+    table_->scrollTo(table_->model()->index(to_, 0));
+    table_->scrollTo(table_->model()->index(from_, 0));
 }
 
 QString StepTable::detail() const { return detail_->toPlainText(); }

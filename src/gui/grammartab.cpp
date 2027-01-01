@@ -303,6 +303,7 @@ void GrammarTab::setGrammar(const QString & text, const QString & input, const Q
     report_->setPlainText(report);
     info_->setTabVisible(info_->indexOf(report_), true);
     info_->setCurrentWidget(report_);
+    makeRoomForTabs(info_);
 
     // make room for the longest rule, as long as the tree can still be read
     double longest = 0;

@@ -181,6 +181,7 @@ MachineTab::MachineTab(Kind kind, QWidget * parent) : DocumentTab(parent), kind_
         row->addWidget(stack_ = new StackWidget);
         row->addWidget(branches_ = new BranchWidget);
         branches_->hide();
+        connect(branches_, &BranchWidget::branchClicked, this, [this](int i) { chooseBranch(run_->index(), i); });
     }
     auto * left = new QVBoxLayout(drawing);
     left->setContentsMargins(0, 0, 0, 0);
@@ -370,7 +371,11 @@ QWidget * MachineTab::buildSide()
     if (kind_ == Kind::PDA) columns << tr("Stack");
     columns << tr("Move");
     steps_ = new StepTable(columns);
-    connect(steps_, &StepTable::stepClicked, this, [this](int step) { run_->goTo(step); });
+    connect(steps_, &StepTable::stepClicked, this, [this](int step, int row)
+    {
+        if (trace_.steps[step].branches.empty()) run_->goTo(step);
+        else chooseBranch(step, row);
+    });
     auto * steps_page = new QWidget;
     auto * steps_box = new QVBoxLayout(steps_page);
     steps_box->setContentsMargins(0, 8, 0, 0);
@@ -385,7 +390,8 @@ QWidget * MachineTab::buildSide()
     {
         detailed_ = new QCheckBox(tr("Show all guesses at once"));
         detailed_->setToolTip(tr("Off: one run of the PDA, an accepting one if there is one.\n"
-                                 "On: all of its runs side by side, each with its own stack."));
+                                 "On: all of its runs side by side, each with its own stack. "
+                                 "Click one to see its route."));
     }
     if (detailed_)
     {
@@ -513,11 +519,12 @@ void MachineTab::start(const core::Machine & m, const QString & input)
 void MachineTab::replaceMachine(const core::Machine & m, const QString & input, const QString & report)
 {
     push(m, tr("Convert"));
-    canvas_->fit();
     if (run_->input() != input) run_->setInput(input);
     report_->setPlainText(report);
     info_->setTabVisible(info_->indexOf(report_), !report.isEmpty());
     if (!report.isEmpty()) info_->setCurrentWidget(report_);
+    makeRoomForTabs(info_);
+    canvas_->fit();
 }
 
 void MachineTab::settingsEdited()
@@ -568,6 +575,7 @@ void MachineTab::compute()
         return;
     }
 
+    route_.clear();
     const int n = int(trace_.steps.size());
     QList< QStringList > rows;
     QList< int > steps;
@@ -606,10 +614,53 @@ void MachineTab::compute()
     run_->load(n, trace_.verdict, summary);
 }
 
+// Show the route of a branch, or all branches again if it is shown already.
+void MachineTab::chooseBranch(int step, int branch)
+{
+    const bool here = step == run_->index();
+    if (here && step < int(route_.size()) && route_[step] == branch) route_.clear();
+    else route_ = core::branch_route(trace_, step, branch);
+    run_->goTo(step);
+    if (here) showStep(step, 0);
+}
+
+// The chosen branch at this step, and how it got there.  False if none is
+// chosen.  A branch is followed until it ends or has to guess again.
+bool MachineTab::showBranch(int index, int msec)
+{
+    while (!route_.empty() && int(route_.size()) <= index)
+    {
+        const auto & next = trace_.steps[route_.size()].branches;
+        auto comes_from = [this](const core::Branch & b) { return b.parent == route_.back(); };
+        const auto it = std::find_if(next.begin(), next.end(), comes_from);
+        if (std::count_if(next.begin(), next.end(), comes_from) == 1) route_.push_back(int(it - next.begin()));
+        else route_.clear();
+    }
+    if (route_.empty()) return false;
+
+    Route before;
+    for (int i = 0; i < index; ++i)
+    {
+        const core::Branch & b = trace_.steps[i].branches[route_[i]];
+        before.states.push_back(b.state);
+        if (i > 0) before.moves.push_back(b.fired);
+    }
+    const core::Branch & b = trace_.steps[index].branches[route_[index]];
+    core::Step s;
+    s.active = {b.state};
+    if (index > 0) s.fired = {b.fired};
+    const core::Verdict verdict = b.end == core::Branch::ACCEPTS ? core::Verdict::ACCEPTED : core::Verdict::REJECTED;
+    canvas_->showStep(s, msec, b.end == core::Branch::GOES_ON ? nullptr : &verdict, before);
+    tape_->showInput(qlist(trace_.input), b.consumed, qs(canvas_->machine().state(b.state)->name), msec);
+    steps_->showRoute(std::vector< int >(route_.begin(), route_.begin() + index + 1));
+    return true;
+}
+
 void MachineTab::showStep(int index, int msec)
 {
     if (index < 0)                              // the run was discarded
     {
+        route_.clear();
         trace_ = core::Trace();
         steps_->clear();
         canvas_->clearStep();
@@ -619,8 +670,8 @@ void MachineTab::showStep(int index, int msec)
         return;
     }
     const core::Step & s = trace_.steps[index];
-    const bool last = index + 1 == int(trace_.steps.size());
-    canvas_->showStep(s, msec, last ? &trace_.verdict : nullptr);
+    const bool last = index + 1 == int(trace_.steps.size()), chosen = showBranch(index, msec);
+    if (!chosen) canvas_->showStep(s, msec, last ? &trace_.verdict : nullptr);
     if (kind_ == Kind::TM)
         tape_->showTape(qlist(s.tape), s.origin, s.head, qs(canvas_->machine().blank), qs(s.state), msec);
     else if (!s.branches.empty())
@@ -638,12 +689,12 @@ void MachineTab::showStep(int index, int msec)
             v.accepts = b.end == core::Branch::ACCEPTS;
             views << v;
         }
-        tape_->showHeads(qlist(trace_.input), heads, msec);
-        branches_->setBranches(views);
+        if (!chosen) tape_->showHeads(qlist(trace_.input), heads, msec);
+        branches_->setBranches(views, chosen ? route_[index] : -1);
     }
     else tape_->showInput(qlist(trace_.input), s.consumed, qs(s.state), msec);
     if (stack_) stack_->setStack(qlist(s.stack), qlist(trace_.steps[std::max(index - 1, 0)].stack));
-    steps_->showStep(index);
+    if (!chosen) steps_->showStep(index);
 }
 
 //=============================================================================

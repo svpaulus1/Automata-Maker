@@ -35,6 +35,8 @@ namespace core
         std::vector< std::string > stack;       // top first
         std::string move;                       // the move that led here, as text
         End end = GOES_ON;
+        int parent = -1;                        // the branch of the step before that it comes from
+        Fired fired = {-1, -1, -1};             // the move that led here
     };
 
     // One instantaneous description of a computation.
@@ -84,6 +86,10 @@ namespace core
     // Run m on the input text.  Throws std::invalid_argument if m has a fatal
     // problem (see validate()).  The view changes the steps, not the verdict.
     Trace run(const Machine & m, const std::string & input, View view = View::NORMAL);
+
+    // ALL_BRANCHES: the route of a branch, which is one branch for each step
+    // from 0 to this one.
+    std::vector< int > branch_route(const Trace & t, int step, int branch);
 
     // The library's printed form of the machine; for a DFA or NFA also the
     // shortest accepted words.

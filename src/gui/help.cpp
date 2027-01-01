@@ -130,6 +130,8 @@ namespace
                 {"", "Steps"},
                 {"XXZ", "The stack, top first."},
                 {"push: a, &epsilon; &rarr; a", "With <i>Show all guesses at once</i>: the move, after the state it starts from."},
+                {"3 branches", "The ways in which the PDA can have guessed until this step. Click one, or its row in the table, "
+                               "to see only its route in the drawing. Click it again to see all of them."},
                 {"accepts", "This branch has read all of the input and accepts."},
                 {"rejects", "This branch has read all of the input, but does not accept and cannot go on."},
                 {"stuck", "No move fits, although there is input left."},
