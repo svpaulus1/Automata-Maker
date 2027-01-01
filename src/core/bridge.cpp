@@ -901,26 +901,16 @@ GrammarText pda_to_grammar(const Machine & m)
 {
     typedef Pda::CFG_symbol_type Symbol;
     require_runnable(m);
-    const Pda P = to_pda(m);
-
-    // Do not even start if there could be millions of rules: one for every
-    // pair of states, for each move that pushes two or more symbols.
-    const double n = double(m.states.size());
-    double size = 0;
-    auto count = [&](const auto & delta)
+    const auto G = [&]
     {
-        for (const auto & kv : delta)
-            for (const auto & move : kv.second)
-                size += move.second.empty() ? 1 : move.second.size() == 1 ? n : n * n;
-    };
-    count(P.delta());
-    count(P.epsilon());
-    const Str hint = " It gets smaller with fewer states, or fewer symbols on the stack.";
-    if (size > 200000) throw std::runtime_error("The grammar of this PDA would be too large." + hint);
-    const auto G = P.to_CFG();
-    if (G.R().size() > MAX_RULES)
-        throw std::runtime_error("The grammar of this PDA has " + std::to_string(G.R().size())
-                                 + " rules, which is too many to show." + hint);
+        try { return to_pda(m).to_CFG(MAX_RULES); }
+        catch (const std::runtime_error &)
+        {
+            throw std::runtime_error("The grammar of this PDA has more than " + std::to_string(MAX_RULES) + " rules, "
+                                     "which is too many to show. It gets smaller with fewer states, or fewer "
+                                     "symbols on the stack.");
+        }
+    }();
 
     std::unordered_set< Str > taken;
     for (const auto & rule : G.R())
