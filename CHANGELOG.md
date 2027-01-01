@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-31
+
 ### Added
 
 - Regular expressions in shorthand: tick Shorthand in the Regex tab to use `\d`, `\w`, `\s`, `.`, `[a-z]`, `{3}`, `^`, `$` and more. The tab suggests it when an expression looks like shorthand. There are two new examples.

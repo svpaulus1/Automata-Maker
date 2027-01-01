@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 # The version of the app: Help > About and the name of the package use it too.
-project(AutomataMaker VERSION 0.3.0 LANGUAGES CXX)
+project(AutomataMaker VERSION 1.0.0 LANGUAGES CXX)
 if(WIN32)
     enable_language(RC)                         # for the icon
 endif()
