@@ -86,6 +86,9 @@ void apply(QApplication & app)
         QPushButton, QToolButton { padding: 5px 10px; border: 1px solid #d3d9e0; border-radius: 6px;
                                    background: #ffffff; }
         QToolButton#symbols { padding: 3px 10px; }
+        QTabBar::scroller { width: 48px; }
+        QTabBar QToolButton { padding: 0; border: none; border-radius: 4px; background: #f3f5f8; }
+        QTabBar QToolButton:hover { background: #d9ebf1; }
         QToolButton#small { padding: 1px 7px; }
         QPushButton:hover, QToolButton:hover { border-color: #1f6f8b; }
         QPushButton:pressed, QToolButton:pressed, QToolButton:checked

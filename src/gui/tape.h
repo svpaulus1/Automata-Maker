@@ -103,15 +103,25 @@ class BranchWidget : public QWidget
 
 public:
     explicit BranchWidget(QWidget * parent = nullptr);
-    void setBranches(const QList< BranchView > & branches);
+    // chosen: the branch whose route is shown, -1 for none
+    void setBranches(const QList< BranchView > & branches, int chosen = -1);
     void clear() { setBranches({}); }
     int count() const { return int(branches_.size()); }
+    int chosen() const { return chosen_; }
+    QPoint branchPoint(int branch) const;       // where to click (used by the tests)
+
+signals:
+    void branchClicked(int branch);
+
+protected:
+    bool eventFilter(QObject * o, QEvent * e) override;
 
 private:
     class Columns;
 
     QList< BranchView > branches_;
-    class QLabel * title_;
+    int chosen_ = -1;
+    class QLabel * title_, * hint_;
     class QScrollArea * scroll_;
     Columns * columns_;
 };

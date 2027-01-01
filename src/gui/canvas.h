@@ -30,6 +30,13 @@ class StateItem;
 class EdgeItem;
 class InlineEditor;
 
+// How a computation got to the current step: the moves and states before it.
+struct Route
+{
+    std::vector< core::Fired > moves;
+    std::vector< int > states;                  // ids
+};
+
 class Canvas : public QGraphicsView
 {
     Q_OBJECT
@@ -59,7 +66,9 @@ public:
 
     // Show one step of a computation.  With msec > 0 a token first travels
     // along the moves that were used.  verdict colours the current states.
-    void showStep(const core::Step & step, int msec, const core::Verdict * verdict = nullptr);
+    // The route is highlighted as well.
+    void showStep(const core::Step & step, int msec, const core::Verdict * verdict = nullptr,
+                  const Route & route = Route());
     void clearStep();
 
     // Positions in viewport coordinates (used by the tests).
@@ -125,6 +134,7 @@ private:
     bool fit_pending_ = true;
 
     core::Step step_;
+    Route route_;
     bool has_verdict_ = false;
     core::Verdict verdict_ = core::Verdict::REJECTED;
     QVariantAnimation token_;

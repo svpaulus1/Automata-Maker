@@ -547,8 +547,9 @@ namespace
                 s.move += b.move;
                 s.consumed = std::max(s.consumed, b.consumed);
             }
-            for (Branch & b : now)
+            for (std::size_t i = 0; i < now.size(); ++i)
             {
+                Branch & b = now[i];
                 if (b.end == Branch::ACCEPTS) continue;
                 const bool read_all = b.consumed == int(w.size());
                 b.end = read_all ? Branch::REJECTS : Branch::STUCK;
@@ -566,8 +567,10 @@ namespace
                         b.end = Branch::GOES_ON;
                         c.move = name(m, e.from) + ": " + rule_text(Kind::PDA, rule);
                         volume += c.stack.size();
-                        next.push_back(c);
                         const Fired f{e.from, e.to, int(r)};
+                        c.parent = int(i);
+                        c.fired = f;
+                        next.push_back(c);
                         if (std::none_of(fired.begin(), fired.end(), [&](const Fired & g)
                                          { return g.from == f.from && g.to == f.to && g.rule == f.rule; }))
                             fired.push_back(f);
@@ -674,6 +677,17 @@ Trace run(const Machine & m, const Str & input, View view)
     t.input = w;
     if (m.kind == Kind::NFA && view == View::SINGLE_MOVES) split_moves(m, t);
     return t;
+}
+
+std::vector< int > branch_route(const Trace & t, int step, int branch)
+{
+    std::vector< int > route(std::size_t(step) + 1);
+    for (; step >= 0; --step)
+    {
+        route[std::size_t(step)] = branch;
+        branch = t.steps.at(std::size_t(step)).branches.at(std::size_t(branch)).parent;
+    }
+    return route;
 }
 
 Str definition(const Machine & m)

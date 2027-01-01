@@ -67,10 +67,13 @@ private:
     QString unread(int consumed) const;
     void compute();
     void showStep(int index, int msec);
+    void chooseBranch(int step, int branch);
+    bool showBranch(int index, int msec);
 
     core::Kind kind_;
     core::Machine current_;                     // what the undo stack last saw
     core::Trace trace_;
+    std::vector< int > route_;                  // PDA: the chosen branch of each step, empty for none
     QUndoStack undo_;
 
     Canvas * canvas_;

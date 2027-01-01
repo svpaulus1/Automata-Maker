@@ -39,6 +39,9 @@ public:
 protected:
     // The box on the Description page, where users explain what they made.
     static QPlainTextEdit * newDescriptionBox();
+    // Widen the part of the window with these tabs until all of them fit, if
+    // the part on its left is large enough.
+    static void makeRoomForTabs(class QTabWidget * tabs);
 
 signals:
     void modifiedChanged();

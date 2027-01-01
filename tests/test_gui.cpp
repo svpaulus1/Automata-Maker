@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <functional>
 
 #include <QApplication>
@@ -38,6 +40,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QScrollBar>
+#include <QTabBar>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -591,6 +594,132 @@ TEST_F(Gui, PdaShowsAllGuesses)
     EXPECT_EQ(branches->count(), 0);
 }
 
+// A click on a branch shows only the way it took; a second click all branches.
+TEST_F(Gui, ABranchOfAPdaCanBeFollowed)
+{
+    MachineTab * tab = window.machineTab(Kind::PDA);
+    show(tab);
+    tab->loadExample(1);                                    // palindromes, input 0110: push, pop, done
+    RunBar * r = tab->runBar();
+    Canvas * c = tab->canvas();
+    auto * branches = tab->findChild< BranchWidget * >();
+    QTableWidget * table = tab->stepTable()->table();
+    tab->findChild< QCheckBox * >()->setChecked(true);
+    QCoreApplication::processEvents();
+    r->toEnd();
+    auto has = [&](int state, const QColor & colour)        // above the name
+    {
+        const QPoint at = c->statePoint(state), up(0, (c->statePoint(state, true).x() - at.x()) * 6 / 10);
+        const QColor x = c->viewport()->grab().toImage().pixelColor(at - up);
+        return std::max({std::abs(x.red() - colour.red()), std::abs(x.green() - colour.green()),
+                         std::abs(x.blue() - colour.blue())}) < 6;
+    };
+    auto selected = [&]
+    {
+        QStringList rows;
+        for (const QModelIndex & i : table->selectionModel()->selectedRows())
+            rows << table->item(i.row(), 0)->text() + " " + table->item(i.row(), 1)->text();
+        rows.sort();
+        return rows.join(", ").toStdString();
+    };
+    auto click = [&](int i)
+    {
+        QWidget * at = branches->childAt(branches->branchPoint(i));
+        QTest::mouseClick(at, Qt::LeftButton, {}, at->mapFrom(branches, branches->branchPoint(i)));
+    };
+
+    // step 4: several branches, one that only pushed and others that went on to pop
+    r->goTo(4);
+    ASSERT_EQ(branches->count(), 3);
+    EXPECT_EQ(branches->chosen(), -1);
+    EXPECT_TRUE(has(0, theme::ACTIVE));
+    EXPECT_TRUE(has(1, theme::ACTIVE));
+    const std::string everything = selected();
+    int pushes = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+        click(i);
+        EXPECT_EQ(branches->chosen(), i);
+        EXPECT_EQ(r->index(), 4);
+        EXPECT_EQ(table->selectionModel()->selectedRows().size(), 5);       // one for each step
+        if (selected() == "0 push, 1 push, 2 push, 3 push, 4 push") pushes = i;
+    }
+    ASSERT_GE(pushes, 0);
+    click(pushes);
+    EXPECT_TRUE(has(0, theme::ACTIVE));
+    EXPECT_TRUE(has(1, theme::PAPER));              // other branches are there, but not this one
+    click(pushes);
+    EXPECT_EQ(branches->chosen(), -1);
+    EXPECT_EQ(selected(), everything);
+    EXPECT_TRUE(has(1, theme::ACTIVE));
+
+    // the branch that accepts, from its row in the table
+    r->toEnd();
+    const int last = table->rowCount() - 1;
+    emit table->cellClicked(last, 0);
+    EXPECT_EQ(branches->chosen(), 0);
+    EXPECT_TRUE(has(0, theme::WAITING));            // been there
+    EXPECT_TRUE(has(1, theme::WAITING));
+    EXPECT_TRUE(has(2, theme::GOOD_SOFT));
+    EXPECT_TRUE(tab->stepTable()->detail().contains("accepts"));
+    // stepping back and forth stays on the route
+    const int end = r->index();
+    for (int i = end - 1; i >= 0; --i)
+    {
+        r->goTo(i);
+        EXPECT_GE(branches->chosen(), 0) << i;
+        EXPECT_EQ(table->selectionModel()->selectedRows().size(), i + 1);
+    }
+    EXPECT_TRUE(has(0, theme::ACTIVE));
+    EXPECT_TRUE(has(1, theme::PAPER));
+    r->goTo(end);
+    EXPECT_TRUE(has(2, theme::GOOD_SOFT));
+
+    // a branch that ends is left again when the others go on
+    for (int i = 0; i < table->rowCount(); ++i)
+        if (table->item(i, 1)->text().contains("stuck"))
+        {
+            emit table->cellClicked(i, 0);
+            EXPECT_GE(branches->chosen(), 0);
+            EXPECT_TRUE(has(1, theme::BAD_SOFT));
+            r->goTo(r->index() + 1);
+            EXPECT_EQ(branches->chosen(), -1);
+            break;
+        }
+    // and a new run starts without one
+    emit table->cellClicked(last, 0);
+    EXPECT_EQ(verdict("0110"), "Accepted");
+    EXPECT_EQ(branches->chosen(), -1);
+}
+
+// The buttons that scroll tabs must show their arrows, and a new page makes
+// room for itself.
+TEST_F(Gui, AllTabsCanBeReached)
+{
+    MachineTab * pda = window.machineTab(Kind::PDA);
+    show(pda);
+    pda->loadExample(0);
+    press("To grammar");
+    auto * info = window.grammarTab()->findChild< QTabWidget * >();
+    QCoreApplication::processEvents();
+    EXPECT_GE(info->width(), info->tabBar()->sizeHint().width());
+
+    info->setFixedWidth(200);                               // now they cannot fit
+    QCoreApplication::processEvents();
+    int arrows = 0;
+    for (QToolButton * b : info->tabBar()->findChildren< QToolButton * >())
+    {
+        if (!b->isVisible() || !b->isEnabled()) continue;
+        const QImage image = b->grab().toImage();
+        int dark = 0;
+        for (int x = 0; x < image.width(); ++x)
+            for (int y = 0; y < image.height(); ++y) dark += image.pixelColor(x, y).lightness() < 160;
+        EXPECT_GT(dark, 5);
+        ++arrows;
+    }
+    EXPECT_GE(arrows, 1);
+}
+
 TEST_F(Gui, PdaSaysWhetherItIsDeterministic)
 {
     MachineTab * tab = window.machineTab(Kind::PDA);
@@ -1100,7 +1229,7 @@ TEST_F(Gui, HelpExplainsTheSymbols)
     EXPECT_TRUE(help->isVisible());
     const QString text = help->text();
     for (const char * s : {"DFA and NFA", "PDA", "Turing machine", "Regular expressions", "Grammars", "~", "ε", "->", "Null",
-                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> YX", "a, X -> Y Z0", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5", "[p,X,q]"})
+                           "Sigma", "delta", "Gamma", "eps", "epsilon", "Neutral", "\\d", "[a-z_]", "a{3}", "0..9", "␣", "a..z, a..z -> ~", "a..z -> A..Z, R", "a, X -> YX", "a, X -> Y Z0", "0 -> X, R", "a|b", "<if>", "{}", "∅", "s5", "[p,X,q]", "3 branches"})
         EXPECT_TRUE(text.contains(s)) << s;
 
     // it opens at the section of the current tab

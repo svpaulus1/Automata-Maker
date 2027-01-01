@@ -1221,6 +1221,40 @@ static Machine random_pda(std::mt19937 & rng)
     return m;
 }
 
+// The route of every branch, move by move, is a run of the PDA that ends there.
+TEST(View, RoutesOfBranches)
+{
+    int longest = 0;
+    for (const auto & ex : machine_examples(Kind::PDA))
+    {
+        const Trace t = run(ex.machine, ex.input, View::ALL_BRANCHES);
+        for (int step = 0; step < int(t.steps.size()); ++step)
+            for (int b = 0; b < int(t.steps[step].branches.size()); ++b)
+            {
+                const std::vector< int > route = branch_route(t, step, b);
+                ASSERT_EQ(route.size(), std::size_t(step + 1));
+                EXPECT_EQ(route.back(), b);
+                EXPECT_EQ(t.steps[0].branches.at(route[0]).state, ex.machine.start);
+                longest = std::max(longest, step);
+                for (int i = 1; i <= step; ++i)
+                {
+                    const Branch & from = t.steps[i - 1].branches.at(route[i - 1]), & to = t.steps[i].branches.at(route[i]);
+                    EXPECT_TRUE(from.end == Branch::GOES_ON);
+                    EXPECT_EQ(to.fired.from, from.state);
+                    EXPECT_EQ(to.fired.to, to.state);
+                    const Rule & r = ex.machine.edge(to.fired.from, to.fired.to)->rules.at(to.fired.rule);
+                    EXPECT_EQ(to.consumed, from.consumed + (r.read.empty() ? 0 : 1));
+                    if (!r.read.empty()) { EXPECT_EQ(r.read, t.input.at(from.consumed)); }
+                    std::vector< std::string > stack = r.push;
+                    if (!r.pop.empty()) { EXPECT_EQ(r.pop, from.stack.at(0)); }
+                    stack.insert(stack.end(), from.stack.begin() + (r.pop.empty() ? 0 : 1), from.stack.end());
+                    EXPECT_EQ(to.stack, stack);
+                }
+            }
+    }
+    EXPECT_GT(longest, 5);
+}
+
 TEST(View, AllBranchesOfAPda)
 {
     std::mt19937 rng(5);

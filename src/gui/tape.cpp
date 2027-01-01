@@ -328,7 +328,7 @@ namespace
 class BranchWidget::Columns : public QWidget
 {
 public:
-    explicit Columns(const QList< BranchView > & branches) : branches_(branches) {}
+    Columns(const QList< BranchView > & branches, const int & chosen) : branches_(branches), chosen_(chosen) {}
 
     void refresh()
     {
@@ -362,6 +362,12 @@ protected:
                 p.setPen(QPen(theme::BORDER, 1));
                 p.drawLine(x, 6, x, height() - 6);
             }
+            if (i == chosen_)
+            {
+                p.setPen(QPen(theme::PRIMARY, 2));
+                p.setBrush(theme::PRIMARY_SOFT);
+                p.drawRoundedRect(QRectF(x + 2, 1, COLUMN - 4, height() - 2), 6, 6);
+            }
             p.setPen(Qt::NoPen);
             p.setBrush(b.accepts ? theme::GOOD_SOFT : b.end.isEmpty() ? theme::ACTIVE : theme::BORDER);
             p.drawRoundedRect(QRectF(x + 8, 4, COLUMN - 16, 24), 6, 6);
@@ -382,6 +388,7 @@ protected:
 
 private:
     const QList< BranchView > & branches_;
+    const int & chosen_;
 };
 
 BranchWidget::BranchWidget(QWidget * parent) : QWidget(parent)
@@ -390,7 +397,12 @@ BranchWidget::BranchWidget(QWidget * parent) : QWidget(parent)
     title_ = new QLabel;
     title_->setObjectName("heading");
     title_->setAlignment(Qt::AlignCenter);
-    columns_ = new Columns(branches_);
+    hint_ = new QLabel;
+    hint_->setObjectName("hint");
+    hint_->setAlignment(Qt::AlignCenter);
+    hint_->setWordWrap(true);
+    columns_ = new Columns(branches_, chosen_);
+    columns_->installEventFilter(this);
     scroll_ = new QScrollArea;
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setWidgetResizable(true);
@@ -401,16 +413,38 @@ BranchWidget::BranchWidget(QWidget * parent) : QWidget(parent)
     box->setSpacing(4);
     box->addWidget(title_);
     box->addWidget(scroll_, 1);
+    box->addWidget(hint_);
     clear();
 }
 
-void BranchWidget::setBranches(const QList< BranchView > & branches)
+bool BranchWidget::eventFilter(QObject * o, QEvent * e)
+{
+    if (o == columns_ && e->type() == QEvent::MouseButtonPress)
+    {
+        const int i = int(static_cast< QMouseEvent * >(e)->position().x()) / COLUMN;
+        if (i < std::min(count(), MAX_COLUMNS)) emit branchClicked(i);
+        return true;
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+QPoint BranchWidget::branchPoint(int branch) const
+{
+    return columns_->mapTo(this, QPoint(branch * COLUMN + COLUMN / 2, 16));
+}
+
+void BranchWidget::setBranches(const QList< BranchView > & branches, int chosen)
 {
     branches_ = branches;
+    chosen_ = chosen;
+    hint_->setText(branches.isEmpty() ? QString()
+                   : chosen < 0 ? tr("Click a branch to see its route.") : tr("Click it again to see all branches."));
+    columns_->setCursor(branches.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
     title_->setText(branches.isEmpty() ? tr("Guesses")
                     : branches.size() == 1 ? tr("1 branch") : tr("%1 branches").arg(branches.size()));
     columns_->refresh();
-    int show = 0;                               // the one that accepts, if any
+    int show = 0;                               // the chosen one or the one that accepts, if any
     for (int i = 0; i < std::min(int(branches.size()), MAX_COLUMNS); ++i) if (branches[i].accepts) show = i;
+    if (chosen >= 0) show = std::min(chosen, MAX_COLUMNS - 1);
     scroll_->horizontalScrollBar()->setValue(show > 2 ? (show - 1) * COLUMN : 0);
 }
